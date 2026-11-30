@@ -58,7 +58,7 @@ On your Android TV / Google TV:
 ### 2. Install, AOT-Compile, and Launch
 
 ```bash
-TV_ADDR="172.16.1.240:5555"
+TV_ADDR="192.0.2.20:5555"
 
 adb connect "$TV_ADDR"
 adb -s "$TV_ADDR" install -r app/build/outputs/apk/release/app-release.apk
@@ -113,7 +113,7 @@ Unit tests live under `app/src/test/java/com/harbor/tv/` (24 suites, 77 unit tes
 | `sources/WakeOnLanClientTest.kt` | MAC address normalization (`:`, `-`, `.`, raw hex) and 102-byte magic packet payload construction |
 | `sources/smb/SmbPathUtilsTest.kt` | SMB filename validation (`validateSmbEntryName`), slash-safe URI build/parse round-trips, sibling relative path construction, and folder prefix path rewriting |
 | `sources/upnp/UpnpXmlParserTest.kt` | DIDL-Lite container/video XML parsing, thumbnails, and subtitle `<res>` elements |
-| `sources/upnp/LiveBeaconIntegrationTest.kt` | Probes `http://172.16.1.2:8322/`, browses root + first container, and checks HTTP `Range: bytes=0-1023` streaming (`200`/`206`). Automatically skipped via `assumeTrue` when Beacon is unreachable. |
+| `sources/upnp/LiveBeaconIntegrationTest.kt` | Probes `http://192.0.2.10:8322/`, browses root + first container, and checks HTTP `Range: bytes=0-1023` streaming (`200`/`206`). Automatically skipped via `assumeTrue` when Beacon is unreachable. |
 | `sources/usb/UsbStorageBrowserSidecarTest.kt` | Video extension filtering, percent-encoded `file://` path resolution, and sibling/subfolder/hyphenated BCP-47 sidecar subtitle matching (`.en-sdh.srt`, `.pt-br.srt`) on USB & SAF paths |
 | `ui/NavigationPolicyTest.kt` | Root `resolveRootShortBack` / `resolveRootHoldBack` rules across `Home`, non-Home content, rail focus, exit hint, and PiP expansion |
 | `ui/SourcesFocusMemoryTest.kt` | Subfolder parent→child focus restoration key lookup and `pendingRestoreNodeId` precedence |

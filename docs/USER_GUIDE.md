@@ -38,7 +38,7 @@ Open **Files & Sources** from the left rail to browse network shares, UPnP serve
 ### Adding & Managing Sources
 - **+ Add Source** opens a unified picker for **UPnP URL**, **SMB Share**, or **USB / SAF Folder** (plus **Scan UPnP** and **Refresh USB**).
 - **Manage Sources & Sidebar Hold Menu**: Use **Manage** (or **Long-Press OK** on a source row) to inspect saved sources, edit Wake-on-LAN MAC addresses, edit SMB credentials, or remove entries. On SMB folders, **Long-Press OK → Pin as Source** adds any subfolder directly to the Sources sidebar.
-- **UPnP / DLNA Servers**: Harbor runs an automatic SSDP multicast scan when appropriate; if multicast is blocked or a server uses a non-standard port, add its base URL or `rootDesc.xml` (for example, `http://172.16.1.2:8322/`).
+- **UPnP / DLNA Servers**: Harbor runs an automatic SSDP multicast scan when appropriate; if multicast is blocked or a server uses a non-standard port, add its base URL or `rootDesc.xml` (for example, `http://192.0.2.10:8322/`).
 - **SMB / CIFS Shares**: Configure name, host IP/hostname, share name, optional username/password, and optional **MAC Address** (Wake-on-LAN). Streams directly over SMB2/SMB3 via SMBJ and automatically attaches sibling sidecar subtitles (`.srt`, `.ass`, `.vtt`, etc.).
 - **USB Drives & SAF Folders**: Mounted external volumes appear automatically; scoped Android 11+ external folders can be granted persistent access via **USB / SAF Folder** (`OpenDocumentTree`).
 
