@@ -2,7 +2,7 @@
 
 # Harbor
 
-**Harbor** (`com.harbor.tv`) is a native Android TV / Google TV media player designed for local and LAN video libraries. Built with Kotlin, Jetpack Compose for TV (`androidx.tv`), AndroidX Media3, and NextLib FFmpeg audio extensions, it streams directly from UPnP/DLNA servers, SMB/CIFS shares, and USB or Storage Access Framework (SAF) folders with remote-first navigation and broadcast-grade subtitles.
+**Harbor** (`com.harbor.tv`) is a native Android TV / Google TV media player designed for local and LAN video libraries. Built with Kotlin, Jetpack Compose for TV (`androidx.tv`), AndroidX Media3, and NextLib FFmpeg audio extensions, it streams directly from UPnP/DLNA servers (such as [Beacon](https://github.com/cicalooo/beacon)), SMB/CIFS shares, and USB or Storage Access Framework (SAF) folders with remote-first navigation and broadcast-grade subtitles.
 
 ---
 
