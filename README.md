@@ -1,4 +1,6 @@
-![Harbor](logo.png)
+<p align="center">
+  <img src="logo.png" height="256" alt="Harbor">
+</p>
 
 # Harbor
 
