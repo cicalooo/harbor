@@ -71,3 +71,11 @@ adb -s <TV_IP>:5555 shell am start -n com.harbor.tv/.MainActivity
 - [User Guide](docs/USER_GUIDE.md) — Icon sidebar & Hold-Back navigation, Hold Action Menus, Files & Sources browser, Wake-on-LAN, TMDB scraping & QR account ratings, persistent PiP & remote controls, Web Config QR setup, and backups.
 - [Architecture](docs/ARCHITECTURE.md) — Package layout, `HarborDatabase` v5 schema & fingerprinting, UPnP/SMB/USB + WoL pipeline, TMDB ratings/rescrape lock, Media3 + NextLib playback & PiP engine, AV1/DV format sanitization, Web Config server, and TV UI focus/dialog guards.
 - [Build & Deploy Guide](docs/BUILD_AND_DEPLOY.md) — SDK setup, sequential Gradle/KSP build notes, Wireless ADB deployment, release signing (`harbor.keystore`), all 24 test suites (77 tests), and troubleshooting.
+
+---
+
+## License
+
+Copyright (C) 2026 Harbor contributors.
+
+Harbor is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3. See [LICENSE](LICENSE) for the full text.
