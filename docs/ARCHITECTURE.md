@@ -1,0 +1,208 @@
+# Harbor Architecture
+
+Harbor is structured as a single-module Android TV Jetpack Compose application (`app/`) centered around `HarborApplication` service singletons, a Room SQLite + FTS4 persistence layer keyed by content fingerprints, and a Media3 + NextLib playback pipeline.
+
+---
+
+## 1. Package Layout
+
+```text
+app/src/main/java/com/harbor/tv/
+├── HarborApplication.kt          # Application singletons & Coil ImageLoader (video_thumbs + HTTP)
+├── MainActivity.kt               # Single-activity TV entry point (Compose setContent)
+├── data/
+│   ├── backup/
+│   │   └── DatabaseBackupManager.kt   # Atomic VACUUM INTO export + validated rollback-safe restore (SAF & SMB)
+│   ├── db/
+│   │   ├── Entities.kt           # Room entities, ViewMode, FileBrowserViewMode, SortOrder
+│   │   ├── Daos.kt               # Flow/suspend queries, sanitized FTS4+LIKE search, atomic view prefs
+│   │   └── HarborDatabase.kt     # RoomDatabase (v5), MIGRATION_1_2..4_5, live dbEpoch StateFlow
+│   ├── fingerprint/
+│   │   └── MediaFingerprint.kt   # Deterministic SHA-256 identity across UPnP/SMB/USB
+│   └── settings/
+│       └── SettingsRepository.kt # DataStore Preferences (IOException-safe), RatingDisplayMode & AppSettings
+├── metadata/
+│   ├── FilenameParser.kt         # Release title, plausible year, SxxExx, codec, resolution, HDR parser
+│   └── TmdbScraper.kt            # Ktor TMDB v3/v4 client, bounded showCache, 429 retry, QR auth & ratings
+├── player/
+│   ├── AdditiveSeekController.kt # Monotonic-clock Kodi-style escalating step seek state machine
+│   ├── AudioDelayProcessor.kt    # Thread-safe 16/24/32-bit & float PCM audio sink delay AudioProcessor
+│   ├── AutoFrameRateController.kt# Display.Mode 1x-5x cadence matcher (no down-convert) + Surface.setFrameRate
+│   ├── BufferHealthTracker.kt    # SMB/HTTP TransferListener bitrate & rolling sparkline sampler
+│   ├── CodecStatsResolver.kt     # HW/SW MediaCodec, HDR10+ hybrid, FPS & eARC output stats resolver
+│   ├── HarborExtractorsFactory.kt# CBR-seeking Extractor factory + VideoFormatSanitizer TrackOutput wrapper
+│   ├── HarborPlayerController.kt # ExoPlayer, track policy, WoL & DV stall fallback, PiP & persistScope
+│   ├── HarborRenderersFactory.kt # NextRenderersFactory + live eARC ForwardingAudioSink + OffsetRenderer
+│   ├── NightModeAudioEffect.kt   # Dynamic 1..8-channel DRC / LoudnessEnhancer late-night audio effect
+│   ├── TrackSelectionPolicy.kt   # Media Default audio & Forced-Only subtitle TrackSelector policy
+│   ├── VideoAspectCalculator.kt  # Aspect/zoom sizing across Fullscreen & PiP surfaces
+│   ├── VideoFormatSanitizer.kt   # av1C detection, dav1.10 normalization, DV base-layer strip (skips P5)
+│   ├── VideoThumbnailFetcher.kt  # Cancellation-safe disk-cached frame extractor (pooled SMB/HTTP/USB/SAF)
+│   └── ui/
+│       └── PlayerScreen.kt       # PersistentPlayerLayer (Fullscreen <-> 320x180 PiP), OSD, sparkline
+├── sources/
+│   ├── SourceRepository.kt       # Unified browse, exclusion-aware indexing & transactional SMB DB sync
+│   ├── WakeOnLanClient.kt        # UDP magic packet sender & TCP reachability probe
+│   ├── smb/
+│   │   ├── SmbClientManager.kt   # Pooled shared SMBJ client, directory enumeration, rename & delete
+│   │   └── SmbDataSource.kt      # Adaptive ring-buffer SMB DataSource + live socket byte telemetry
+│   ├── upnp/
+│   │   ├── SsdpDiscoveryClient.kt# UDP M-SEARCH SSDP scanner + concurrent short-timeout device probes
+│   │   ├── ContentDirectoryClient.kt # SOAP Browse pagination (loop-guarded) & server probing
+│   │   ├── UpnpXmlParser.kt      # XXE-hardened DIDL-Lite + relative URL & subtitle/thumb <res> parser
+│   │   └── UpnpModels.kt         # Device/container/video models
+│   └── usb/
+│       └── UsbStorageBrowser.kt  # Direct filesystem, decoded file:// URIs, SAF & BCP-47 sidecar matching
+├── ui/
+│   ├── HarborApp.kt              # Icon-only overlay rail, PiP media keys, Hold-Back routing, PiP host
+│   ├── HarborViewModel.kt        # dbEpoch-reactive UI StateFlows, contextual queues, hold actions & WoL
+│   ├── NavigationPolicy.kt       # Pure Root Short-Back & Hold-Back resolution functions
+│   ├── SourcesFocusMemory.kt     # Pure parent->child folder focus memory helpers
+│   ├── components/
+│   │   ├── Dialogs.kt            # AddSourcePickerDialog, ManageSourcesDialog, Detail, MarkFolder
+│   │   ├── FileBrowserViews.kt   # Compact File Browser views (List, Details, Tiles) + helpers
+│   │   ├── FocusNavigation.kt    # Edge containment, frame-synced focus retry & DialogSelectKeyGate
+│   │   ├── HoldActionDialogs.kt  # HoldActionMenuDialog, Rescrape, Rename, QR Sign-In, Rating UI
+│   │   ├── LibraryActionController.kt # Shared Library & SMB Hold Menu/Dialog coordinator
+│   │   ├── MediaViewModes.kt     # Poster Grid, Wide Grid, Detailed List, Compact Wall + ratings
+│   │   └── QrCodeView.kt         # ZXing Core QR bitmap Compose view for Web Config & TMDB Auth
+│   ├── screens/
+│   │   ├── HomeScreen.kt
+│   │   ├── MoviesScreen.kt
+│   │   ├── TvShowsScreen.kt
+│   │   ├── PlaylistsScreen.kt
+│   │   ├── SourcesScreen.kt      # Two-pane Files & Sources browser + stable focus management
+│   │   └── SettingsScreen.kt     # Split Library & Metadata categories, Backup & Web Config host
+│   └── theme/
+│       └── HarborTheme.kt        # Dark TV palette, LocalHarborPalette, HDR-safe colors, typography
+├── util/
+│   └── CoroutinesExt.kt          # suspendRunCatching helper rethrowing CancellationException
+└── webconfig/
+    └── WebConfigServer.kt        # Mutex-serialized Ktor CIO HTTP config server (ports 8080-8089)
+```
+
+---
+
+## 2. Application Wiring (`HarborApplication`)
+
+`HarborApplication` implements `SingletonImageLoader.Factory` and owns core singletons:
+
+- **`okHttpClient` (`by lazy`)**: Shared `OkHttpClient` (`8s` connect timeout, `25s` read timeout) used for UPnP SOAP calls, TMDB requests, Media3 HTTP streaming, and Coil image fetching.
+- **`database`**: `HarborDatabase.getInstance(this)` singleton exposing `HarborDatabase.dbEpoch: StateFlow<Long>` so all Room-backed flows rebind automatically after a database restore.
+- **`sourceRepository` (`by lazy`)**: Singleton repository backed by a dynamic `databaseProvider = { database }` lambda so DAOs never hold stale references across `DatabaseBackupManager` restores.
+- **`tmdbScraper` (`by lazy`)**: Keeps a single Ktor `HttpClient(OkHttp)` (reusing `okHttpClient`), dynamic `metadataDaoProvider = { database.metadataDao() }`, and a bounded thread-safe `showCache` alive across scraping sessions so multi-episode TV scrapes reuse `/tv/{id}` show details instead of re-querying TMDB per episode.
+- **Coil 3 `ImageLoader`**: Registers `VideoThumbnailFetcher.ThumbKeyer` + `VideoThumbnailFetcher.Factory` alongside `OkHttpNetworkFetcherFactory`, with a `25%` memory cache and a `512 MB` disk cache at `<cacheDir>/image_cache`. `VideoThumbnailFetcher` throttles extraction with `Semaphore(permits = 2)`, rethrows `CancellationException` on fast-scroll cancellation without blacklisting items, reuses `SmbClientManager.sharedClient` (closing `Session` cleanly), decodes `file://` URIs via `UsbStorageBrowser.resolveLocalPath`, and caches decoded JPEGs under `<cacheDir>/video_thumbs/`.
+
+---
+
+## 3. Database Schema, Library Isolation & Content Fingerprinting
+
+### Room Schema (`HarborDatabase` — Version 5)
+
+Schemas are exported to `app/schemas/com.harbor.tv.data.db.HarborDatabase/` (`1.json` through `5.json`).
+
+| Table | Entity | Primary Key / Notes |
+|---|---|---|
+| `media_sources` | `MediaSourceEntity` | `id` (`upnp:<udn>`, `smb:...`, `usb:...`); includes **`macAddress`** (`MIGRATION_2_3`) and **`rootPath`** (`MIGRATION_4_5` for pinned SMB subfolder sources) |
+| `media_items` | `MediaItemEntity` | `fingerprint`; indexed by `(sourceId, parentId)`, `mediaType`, `(showKey, seasonNumber, episodeNumber)`, `dateAddedEpoch` |
+| `media_items_fts` | `MediaItemFts` | `@Fts4(contentEntity = MediaItemEntity::class)` indexing `title`, `parsedTitle`, `showKey`, `hdrFormat`, `videoCodec` |
+| `metadata` | `MetadataEntity` | `fingerprint`; stores TMDB movie/TV details, cast/genres JSON, poster/backdrop/still URLs, **`tmdbShowId`**, **`customTitle`**, **`customEpisodeTitle`**, **`isTitleLocked`**, **`userRating`**, **`showRating`**, and **`showUserRating`** (`MIGRATION_4_5`) |
+| `playback_state` | `PlaybackStateEntity` | `fingerprint`; stores `positionMs`, `durationMs`, `watched`, `selectedAudioTrackId`, `selectedSubtitleTrackId`, `subtitleOffsetMs`, `audioOffsetMs` |
+| `playlists` | `PlaylistEntity` | `id`; `pinnedToHome` flag |
+| `playlist_entries` | `PlaylistEntryEntity` | `(playlistId, fingerprint)` + `sortOrder` |
+| `view_preferences` | `ViewPreferenceEntity` | `screenKey`; persists `viewMode` (library `ViewMode` or `FileBrowserViewMode`), `sortOrder`, `lastFocusedIndex`, `lastFolderId`, `lastFolderPath` |
+| `library_folders` | `LibraryFolderEntity` | `(sourceId, folderId)` added in **`MIGRATION_1_2`**; stores `contentType` (`MOVIES`, `TV_SHOWS`, `AUTO`), `folderPath`, `lastScannedEpoch` |
+| `track_rule_overrides` | `TrackRuleOverrideEntity` | `scopeKey` added in **`MIGRATION_3_4`**; per-item/show audio/subtitle language & offset rules |
+| `excluded_library_items` | `ExcludedLibraryItemEntity` | `fingerprint` added in **`MIGRATION_4_5`**; indexed by `(sourceId, relativePath)` to exclude user-removed items from future scans |
+
+### Scraped-Only Library Isolation, Search & Live Backup/Restore
+
+- Casual browsing (`SourceRepository.browse*` with `persistToLibrary = false` by default) builds in-memory `MediaItemWithDetails` entries enriched via batched `getByFingerprints` lookups for `MetadataEntity` and `PlaybackStateEntity` without inserting unscraped rows into `media_items`.
+- Library, Home, and Playlist DAOs (`Daos.kt`) join live `media_items` + `metadata` so unscraped or deleted media never leaks into library rows or phantom playlist counts; `MediaItemDao.deleteUnscrapedOrphans()` cleans up legacy orphan rows on demand, and `ViewPreferenceDao` uses atomic column `UPDATE` + `insertIfAbsent` mutations.
+- Movie search runs `sanitizeFts4Query()` + `escapeSqlLikeQuery()` (`searchMoviesCombined` / `searchMoviesByLike`) so punctuation/FTS operators never trigger `SQLiteException` and queries also match scraped `MetadataEntity.title` and user `customTitle` values.
+- **`DatabaseBackupManager`** exports atomic single-file snapshots via `VACUUM INTO` (falling back to `PRAGMA wal_checkpoint(TRUNCATE)`) into unique temp files, validates candidate restore files read-only (`PRAGMA quick_check`, `user_version in 1..5`, required tables), backs up the live DB to `.bak` with automatic rollback if Room fails to reopen, and invokes `HarborDatabase.notifyRestored()`. `HarborViewModel` chains all Room `Flow`s via `HarborDatabase.dbEpoch.flatMapLatest` (stopping playback first via `onBeforeRestore`) so the UI refreshes live without restarting the process.
+- File Browser preferences use **`FileBrowserViewMode`** (`FILE_LIST` / `FILE_DETAILS` / `FILE_TILES`) with backwards-compatible ID mapping from legacy `ViewMode` strings.
+
+### `MediaFingerprint` Stability
+
+`MediaFingerprint` generates a deterministic SHA-256 hex digest:
+
+- **UPnP**: `sha256("upnp|" + serverUdn.lowercase() + "|" + normalizeTitle(title) + "|" + fileSizeBytes)` (appending `objectId` as a tie-breaker when `fileSizeBytes <= 0L`)
+- **SMB / USB**: `sha256(sourceType.lowercase() + "|" + sourceId + "|" + normalizePath(relativePath) + "|" + fileSizeBytes)`
+
+Extension stripping is restricted to real media/subtitle extensions so dotted titles like `.1x01`, `.2024`, or `.Inc` stay intact. Because `metadata`, `playback_state`, and `playlist_entries` reference `fingerprint`, re-indexing or manually playing from **Files & Sources** preserves resume positions, watched flags, and playlists cleanly.
+
+---
+
+## 4. Source Browsing, Wake-on-LAN & Content-Aware Indexing
+
+`SourceRepository` unifies UPnP/DLNA, SMB/CIFS, and USB/SAF behind `BrowseNode.Folder` and `BrowseNode.VideoFile`, while `WakeOnLanClient` supports sleeping LAN hosts:
+
+- **`WakeOnLanClient`**: Normalizes MAC strings, builds standard 102-byte UDP magic packets (`6 × 0xFF` + `16 × MAC`), broadcasts to `255.255.255.255` (ports `9` and `7`) and active IPv4 subnet broadcast addresses, and checks TCP port reachability (`isHostReachable`). Both `HarborViewModel.openFolder` and `HarborPlayerController.onPlayerError` run an automatic 30-second (10 × 3s) wake-and-retry loop when a source has a configured `macAddress`.
+- **UPnP / DLNA Hardening (`SsdpDiscoveryClient`, `ContentDirectoryClient`, `UpnpXmlParser`)**:
+  - `SsdpDiscoveryClient` probes discovered device description XMLs concurrently with short timeouts (`3s` connect / `4s` read, redirects disabled).
+  - `UpnpXmlParser` blocks XML external entities (`EntityResolver`), resolves UPnP 1.1 relative `controlURL`/media/thumbnail/subtitle URLs and owning `<device>` UDN/friendlyName, and filters out non-video audio/image DIDL items.
+  - `ContentDirectoryClient.browseAll` guards against stalling/looping pagination responses.
+- **Content-Aware Marking (`indexLibraryFolder`) & Exclusions**:
+  - **`MOVIES`**: `maxDepth = 0` on UPnP (flat) or `maxDepth = 2` on SMB/USB (skipping extras/sample folders), forcing `MediaKind.MOVIE`.
+  - **`TV_SHOWS`**: `maxDepth = 4`, preserving `showTitleHint` across `Season XX` / `Series XX` / `Specials` subfolders, forcing `MediaKind.EPISODE`.
+  - **`AUTO`**: `maxDepth = 4`, combining `FilenameParser` signals with season folder heuristics.
+  - Indexing (`persistToLibrary = true`) checks `ExcludedLibraryItemDao` before upserting and preserves existing `dateAddedEpoch` timestamps on rescans so Recently Added order stays stable.
+- **SMB Operations & Folder Pinning (`SmbClientManager` + `SmbDataSource` + `SourceRepository`)**:
+  - `SmbClientManager` shares a pooled `SMBClient` (`sharedClient`) with stale-connection retry and explicit `DiskShare` + `Session` teardown for browse/metadata/thumbnail calls, while `SmbDataSource` uses a dedicated streaming connection with an adaptive ring buffer, clean partial-open teardown (avoiding `BaseDataSource.transferEnded()` NPE), responsive prefetch thread interrupts, and direct socket byte telemetry callbacks.
+  - `pinSmbFolderAsSource` adds an SMB subfolder as a dedicated top-level `MediaSourceEntity` with a slash-safe hashed `sourceId` and `rootPath` (and `HarborViewModel.openSource` bounds folder history inside `rootPath`).
+  - `renameSmbFile`, `renameSmbFolder`, `deleteSmbFile`, and `deleteSmbFolder` execute remote SMBJ operations (`DiskEntry.rename`, `DiskShare.rm`, `DiskShare.rmdir`) and transactionally migrate or delete matching `media_items`, `metadata`, `playback_state`, `playlist_entries`, `library_folders`, and `excluded_library_items` in chunked 500-item batches using exact `SUBSTR` path matching.
+- **USB & Sidecar Subtitles (`UsbStorageBrowser`)**: Resolves percent-encoded `file://` URIs via `resolveLocalPath()` and parses hyphenated sidecar tags (`.en-sdh.srt`, `.eng-forced.srt`) while preserving BCP-47 region subtags (`.pt-br.srt`).
+
+---
+
+## 5. Metadata Parsing, TMDB Scraping & Ratings
+
+- **`FilenameParser`**: Extracts episode markers (`S01E02`, `S01E01E02`, `1x02`), show/movie titles, plausible release years (`1888..2035` so titles like `Blade Runner 2049` keep their title intact), numeric episode titles without false multi-episode splits, normalized `showKey` slugs, video/audio codecs, HDR profiles (`DV + HDR10+`, `DV + HDR`, `Dolby Vision`, `HDR10+`, `HDR10`), and resolution tags including joined release tokens like `1080pWEBRip`.
+- **`TmdbScraper`**:
+  - Routes episodes to `/search/tv` + `/tv/{id}` + `/tv/{id}/season/{s}/episode/{e}` and movies to `/search/movie` + `/movie/{id}`, automatically retrying yearless queries on zero-hit searches, validating HTTP status codes (including single `429 Retry-After` backoff and `404` handling via `requestJsonOrNull`), using `suspendRunCatching`, and maintaining a bounded thread-safe `showCache`.
+  - Supports interactive close-match search (`searchCandidates`, `scrapeMovieByTmdbId`, `scrapeEpisodesByShowTmdbId`), preserving custom locked titles (`mergePreservedFields` keeps `customTitle`, `customEpisodeTitle`, and `isTitleLocked = true`) and clearing or retaining user ratings by TMDB ID match.
+  - Supports TMDB Account QR sign-in (`createAuthToken`, `completeAuthSession`, `deleteSession`) and half-step `0.5`–`10.0` rating reads/writes/deletes via `/account_states` (polymorphic `rated` JSON parsing) and `/rating`.
+
+---
+
+## 6. Playback Engine, Persistent PiP & Codec Resilience
+
+- **`HarborRenderersFactory`, `AudioDelayProcessor` & `NightModeAudioEffect`**:
+  - Extends NextLib's `NextRenderersFactory` (`EXTENSION_RENDERER_MODE_ON`, `DecoderMode.HARDWARE` video + `DecoderMode.AUTO` audio), wraps a live HDMI/eARC-capable `DefaultAudioSink.Builder(context)` in a `ForwardingAudioSink` that dynamically gates bitstream passthrough vs local PCM decode at runtime via `earcPassthroughProvider()`, injects the thread-safe `AudioDelayProcessor` (supporting 16/24/32-bit and float PCM with clean flush/reset), and propagates live subtitle delay to NextLib `OffsetRenderer` instances.
+  - `NightModeAudioEffect` attaches Android `DynamicsProcessing` across the stream's live channel count (`1..8`) with a leak-safe `+300 mB` `LoudnessEnhancer` fallback when `DynamicsProcessing` is unavailable.
+- **`HarborExtractorsFactory` & `VideoFormatSanitizer`**:
+  - Wraps `DefaultExtractorsFactory` (with CBR seeking enabled) to inspect video `TrackOutput.format(...)` headers.
+  - Detects ISO/AV1 `av1C` `AV1CodecConfigurationRecord` (`0x81` header + `seq_profile` + reserved bits + OBU forbidden bit) to rewrite mismatched Matroska/MP4 Dolby Vision `dvhe.08.*` tags on AV1 bitstreams to `dav1.10.<level>` (preventing HEVC decoders like `c2.mtk.dvhe.st.decoder` from stalling on AV1 packets).
+  - Supports `forceDvBaseLayer` to strip `video/dolby-vision` signalling back to `video/av01`, `video/hevc`, or `video/avc` (dropping trailing `dvcC` CSD on HEVC/AVC fallback while skipping DV Profile 5 streams that have no compatible base layer).
+- **`AutoFrameRateController` & `CodecStatsResolver`**:
+  - `AutoFrameRateController` scores `1x`–`5x` exact/near display cadence matches without ever selecting `hz < contentFps - 0.1f` (so `25fps` on a `24/60Hz` panel picks `60Hz` rather than down-converting to `24Hz`), checks `surface.isValid`, and resets surface frame rate on `restore()`.
+  - `CodecStatsResolver` identifies hardware vs software video decoders, detects `HDR10+` hybrid streams, reports accurate eARC passthrough vs PCM audio output in Nerd Stats, and exposes `FrameRateEstimator.sampleCount` so AFR re-applies cleanly once FPS settles (`sampleCount >= 12`).
+- **`HarborPlayerController` & `AdditiveSeekController`**:
+  - Builds ExoPlayer with `HarborExtractorsFactory`, `DefaultTrackSelector` governed by **`TrackSelectionPolicy`** (`Media Default` audio and `Forced Only` subtitles by default, ignoring non-forced `SELECTION_FLAG_DEFAULT` text flags unless overridden), and **`C.WAKE_MODE_NETWORK`**.
+  - Captures synchronous Main-thread playback snapshots before persisting to Room on an independent `persistScope` (`SupervisorJob + Dispatchers.IO`), preserves `"OFF"` subtitle choices and `nextUpDismissedForIndex`, and uses a monotonic `System.nanoTime()` clock in `AdditiveSeekController`.
+  - Arms the **4.5-second Dolby Vision first-frame stall watchdog** from both `onVideoDecoderInitialized` and `onVideoInputFormatChanged` (alongside `onPlayerError` fallback), setting `forceDvBaseLayer = true` and preserving resume position across DV fallback and Wake-on-LAN retries.
+  - Feeds both HTTP (`TransferListener`) and SMB (`onNetworkBytesRead`) socket bytes into **`BufferHealthTracker`** (sampling rolling Mbps history every 500 ms for Nerd Stats' `BufferSparkline`), and builds contextual queues (`HarborViewModel.buildContextualPlaybackRequest`) so OSD Prev/Next works from folders, shows, or playlists.
+- **Persistent In-App PiP & Navigation (`PersistentPlayerLayer` & `NavigationPolicy`)**:
+  - `HarborApp` owns a single `PlayerSurface` inside `PersistentPlayerLayer`, animating smoothly between `FULLSCREEN` and a `320×180dp` `FIT`-aspect `PIP` overlay above a `60.dp` icon-only sidebar (`Home`, `Movies`, `TV Shows`, `Playlists`, `Files & Sources`, `Settings`, `Exit`) without tearing down `SurfaceView` or re-triggering AFR mode switches, while forwarding `KEYCODE_MEDIA_*` remote transport keys during PiP.
+  - `NavigationPolicy.kt` handles `Hold Back` (focus rail or exit app cleanly from `Home`/rail) vs short `Back` (expand PiP, step up nested menus, return to `Home`, or show `"Hold Back to exit"`).
+- **Hold Action Menus, Focus Containment & Input Guards (`HoldActionDialogs`, `LibraryActionController`, `FocusNavigation`)**:
+  - `HoldActionDialogs.kt` and `LibraryActionController.kt` provide shared TV-clamped dialogs (`HoldActionMenuDialog`, `RescrapeMatchDialog`, `RenameItemDialog`, `TmdbAccountSignInDialog`, `TmdbRatingDialog`, `ConfirmActionDialog`, and `RatingBadgePill`) wired across Library, TV Shows, Playlists, Sources, and Settings, with live Room observation inside `MediaDetailDialog` and focus recovery when lists become empty.
+  - `DialogSelectKeyGate` (`Modifier.guardDialogSelectKeyUp`) intercepts held select key repeats (`repeatCount > 0`) and unpaired `KeyUp` events on dialog roots and player side drawers so releasing OK after triggering `onLongClick` on an `androidx.tv.material3.Surface`/`Card` does not immediately invoke item #0's `onClick`.
+  - `HarborApp` attaches a `LifecycleEventObserver` (`ON_STOP` pauses playback) and `FocusNavigation.kt` provides frame-synced focus recovery (`requestFocusWithRetry`) and edge clamping (`containFocusEdges`, `gridEdgeProperties`, `listEdgeProperties`).
+
+---
+
+## 7. On-Demand Web Config (`WebConfigServer`)
+
+- Opening **Settings → Web Config** launches **`WebConfigServer`** (Ktor `CIO`, first free port in **`8080..8089`**, mutex-serialized start/stop with 250ms UI debounce) bound to the TV's LAN IPv4 address with a `SecureRandom` 6-digit session PIN (`/?token=<pin>`), constant-time PIN check, failed-attempt rate limiting, and same-origin `POST` verification.
+- `QrCodeView` renders the URL as a scannable QR code via `com.google.zxing:core`.
+- Browser forms post updates directly to `SettingsRepository` and `HarborDatabase` for **TMDB API Key**, **SMB Share (with WoL MAC)**, **UPnP Server URL**, and **Playlist creation**.
+- Leaving the Web Config pane triggers `DisposableEffect.onDispose { webConfigServer.stop() }`, keeping no background HTTP server running during normal TV usage.
+
+---
+
+## 8. Known Limitations & Deferred Items
+
+- **Screensaver / Idle Timeout**: `WAKE_LOCK`, `WAKE_MODE_NETWORK`, and `FLAG_KEEP_SCREEN_ON` are implemented and held during active playback, buffering, and Wake-on-LAN retry, while long-form TV screensaver timeout testing remains pinned for manual verification.
+- **AV1 4K Hybrid Dolby Vision Preference**: Hybrid AV1 4K HDR10/HDR10+ + Dolby Vision files play cleanly via HDR10/HDR10+ hardware AV1 decoding with accurate Nerd Stats FPS/HDR10+ telemetry; preferring Dolby Vision over HDR10/HDR10+ on AV1 hybrid streams on MT5896 hardware remains deferred.

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Harbor" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/harbor_bg</item>
+    </style>
+
+    <color name="harbor_bg">#0E1014</color>
+</resources>

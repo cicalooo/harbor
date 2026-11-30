@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer concentric cyan diamond -->
+    <path
+        android:fillColor="#24B9FA"
+        android:fillType="evenOdd"
+        android:pathData="M54,23 L85,54 L54,85 L23,54 Z M54,35 L73,54 L54,73 L35,54 Z" />
+    <!-- Inner cyan diamond -->
+    <path
+        android:fillColor="#24B9FA"
+        android:pathData="M54,44 L64,54 L54,64 L44,54 Z" />
+</vector>

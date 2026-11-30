@@ -1,0 +1,125 @@
+# Harbor User Guide
+
+Harbor is built for Android TV and Google TV D-pad remotes. Every library row, folder browser, playback drawer, PiP transition, and settings panel is navigable without a mouse or touch screen.
+
+---
+
+## 1. Navigation & Remote Behavior
+
+Harbor uses a fixed `60.dp` icon-only left navigation rail (`Home`, `Movies`, `TV Shows`, `Playlists`, `Files & Sources`, `Settings`, plus a **Now Playing** icon while In-App PiP is active and a bottom **Exit Harbor** button) so browsing grids and backdrops remain unobstructed:
+
+- **Move Left** from the leftmost edge of a screen to focus the left navigation rail at the currently active tab.
+- **Short-Press Back**:
+  - Backs cleanly out of nested sub-menus (Settings detail pane → Settings category list, Playlist content → Playlist list, Show Detail → Shows grid, subfolder → parent folder → source list) without letting the left rail steal focus.
+  - From any non-Home top-level screen (`Movies`, `TV Shows`, or the left pane of `Playlists`/`Files & Sources`/`Settings`): focuses the left navigation rail at the active tab.
+  - From the left navigation rail on any non-Home tab (when PiP is not active): returns to **Home**.
+  - From **Home** (or the rail) while **In-App PiP** is active: **expands the PiP video back to fullscreen**.
+  - On **Home** (with no PiP active): displays a brief **`Hold Back to exit`** hint pill.
+- **Long-Press Back (`Hold Back`, ~500 ms)**:
+  - From any non-Home library tab while content is focused: moves focus cleanly to the left navigation rail.
+  - On **Home** or when focus is already on the left navigation rail: **exits Harbor cleanly**.
+- **Short Press vs Long Press (Hold OK)**:
+  - **OK (short press)** on a film opens `MediaDetailDialog` (Play / Resume, Start Over, Mark Watched, Playlist, Rate, Scrape, Close); on TV episodes, playlist entries, and files it starts playback directly.
+  - **Long-Press OK (hold)** anywhere in **Movies**, **TV Shows**, **Episodes**, **Home**, **Playlists**, or **Files & Sources** opens a context-aware **Hold Action Menu**:
+    - **Movies / Episodes / Home / Playlists**: **Play / Resume**, **Details**, **Mark Watched / Unwatched**, **Add to Playlist** (or **Remove from Playlist**), **Rate on TMDB**, **Rescrape (Match Title...)**, **Rename** (locked on backend against future rescrapes), and **Remove from Library** (removes & excludes from future scans; recoverable in **Settings → Library & Folders → Excluded Library Items**).
+    - **TV Shows Grid**: **Open Show**, **Mark Show Watched / Unwatched**, **Rate Show on TMDB**, **Rescrape Show (Match Series...)**, **Rename Show** (locked), and **Remove Show from Library**.
+    - **Custom Playlists Sidebar**: **Play All**, **Pin / Unpin Home**, **Rename Playlist**, and **Delete Playlist** (with confirmation dialog; header **Delete** also asks for confirmation and restores focus cleanly to the sidebar).
+    - **Files & Sources (Folders, Files & Sources Sidebar)**:
+      - *Folders*: **Open Folder**, **Mark as Library Folder** (`Films` / `TV Shows` / `Auto-Sort` / `Remove Mark`), **Scan & Scrape Folder**, plus on **SMB** folders: **Pin as Source** (adds the subfolder directly to the Sources sidebar), **Rename Folder**, and **Delete Folder** (permanent).
+      - *Files*: **Play / Resume**, **Details**, **Mark Watched**, **Add to Playlist**, **Scrape / Match on TMDB**, plus on **SMB** files: **Rename File** and **Delete File** (permanent).
+      - *Sources Sidebar*: **Open Source**, **Wake-on-LAN MAC**, *(SMB)* **Edit SMB Share**, and **Remove Source**.
+
+---
+
+## 2. Files & Sources Browser and Library Isolation
+
+Open **Files & Sources** from the left rail to browse network shares, UPnP servers, and USB/local storage in a dedicated two-pane browser (saved sources on the left, active directory explorer on the right):
+
+### Adding & Managing Sources
+- **+ Add Source** opens a unified picker for **UPnP URL**, **SMB Share**, or **USB / SAF Folder** (plus **Scan UPnP** and **Refresh USB**).
+- **Manage Sources & Sidebar Hold Menu**: Use **Manage** (or **Long-Press OK** on a source row) to inspect saved sources, edit Wake-on-LAN MAC addresses, edit SMB credentials, or remove entries. On SMB folders, **Long-Press OK → Pin as Source** adds any subfolder directly to the Sources sidebar.
+- **UPnP / DLNA Servers**: Harbor runs an automatic SSDP multicast scan when appropriate; if multicast is blocked or a server uses a non-standard port, add its base URL or `rootDesc.xml` (for example, `http://172.16.1.2:8322/`).
+- **SMB / CIFS Shares**: Configure name, host IP/hostname, share name, optional username/password, and optional **MAC Address** (Wake-on-LAN). Streams directly over SMB2/SMB3 via SMBJ and automatically attaches sibling sidecar subtitles (`.srt`, `.ass`, `.vtt`, etc.).
+- **USB Drives & SAF Folders**: Mounted external volumes appear automatically; scoped Android 11+ external folders can be granted persistent access via **USB / SAF Folder** (`OpenDocumentTree`).
+
+### Compact File Browser Views & Static Thumbnails
+- Switch the right-pane browser between **List**, **Details** (compact metadata columns with size/resolution/codec), and **Tiles** (grid cards) independently from library poster/wall views.
+- Unscraped video files in **Files & Sources** generate throttled, disk-cached static frame thumbnails (`VideoThumbnailFetcher`) over SMB, HTTP, USB, and SAF without waiting for TMDB.
+
+### Scraped-Only Library Isolation & Wake-on-LAN
+- **Library Isolation**: Casual folder browsing or direct playback inside **Files & Sources** never adds unscraped files to **Home**, **Movies**, **TV Shows**, or Smart Lists. Only items in marked library folders that have TMDB metadata appear in Library screens.
+- **Wake-on-LAN Auto-Retry**: If a source has a saved **MAC Address** and browsing or playback fails with a network reachability/timeout error, Harbor automatically broadcasts magic packets and retries up to 30 seconds while displaying live waking status.
+
+---
+
+## 3. Marking Folders & TMDB Metadata Scraping
+
+Because UPnP servers and NAS/USB shares organize movies and TV shows differently, Harbor lets you tag specific folders with their content type so indexing and TMDB matching stay accurate.
+
+### How to Mark a Folder
+1. Open **Files & Sources** and browse into a server or drive (for example, `Beacon` showing `Movies` and `TV`).
+2. Highlight a folder row and **Long-Press OK** to open the Folder Hold Menu → **Mark as Library Folder** (or use **Mark** in the right-pane header when inside the folder).
+3. Choose one of three content modes in `MarkFolderContentDialog`:
+
+| Mode | Best Used For | UPnP Behavior | SMB / USB Behavior |
+|---|---|---|---|
+| **Films** | Dedicated movie directories | Flat scan (`maxDepth = 0`, no subdirectories); forces `MOVIE`. | Scans up to 2 levels deep (flat files or per-film folders), skipping `extras`, `featurettes`, `sample`, and `behind the scenes`; forces `MOVIE`. |
+| **TV Shows** | Root TV folder or individual show folder | Recursive (`maxDepth = 4`); uses immediate child folder names (e.g. `Dark Matter`, `Mobland`) as show hints, preserving show names inside `Season XX` / `Series XX` / `Specials` folders; forces `EPISODE`. | Recursive (`maxDepth = 4`) supporting `Show / Episode` and `Show / Season XX / Episode` layouts; extracts season hints from folder names and forces `EPISODE`. |
+| **Auto-Sort** | Mixed roots | Recursive (`maxDepth = 4`); classifies episodes vs movies from `SxxExx` / `NxNN` filename patterns and season subfolders. | Recursive (`maxDepth = 4`); classifies episodes vs movies from filenames and season subfolders. |
+
+### Setting Up & Running TMDB Scraping
+1. Go to **Settings → Metadata (TMDB)** and select **TMDB API Key / Bearer Token** (or configure it quickly from your phone via **Settings → Web Config**).
+   - Harbor accepts either a **TMDB v3 API key** or a **v4 Read Access Token** (`eyJ...` or any token longer than 48 characters, sent as `Authorization: Bearer`).
+2. Tap **Test TMDB Connection** to verify connectivity against `api.themoviedb.org`.
+3. Trigger scans and scrapes from:
+   - **Settings → Metadata (TMDB) → Scan & Scrape All Library Folders**
+   - **Movies → Scrape**
+   - **TV Shows → Scrape Unmatched**
+   - **Files & Sources → Mark / Index & Scrape**
+
+Marked library folders can be reviewed or removed under **Settings → Library & Folders**, along with **Clean Unscraped Cache** to purge leftover unscraped `media_items` rows from earlier versions.
+
+---
+
+## 4. Video Player, Persistent PiP & Remote Controls
+
+While watching video (`PlayerScreen` / `PersistentPlayerLayer`), active playback holds network wake locks (`WAKE_MODE_NETWORK`) and keeps the TV display awake (`FLAG_KEEP_SCREEN_ON`):
+
+| Remote Key | Context | Action |
+|---|---|---|
+| **D-Pad Left / Right** | OSD hidden | **Kodi-style additive step seek**: rapid presses within 1.5s escalate step size (`+10s → +30s → +1m → +3m → +5m` or `-10s → ...`); reversing direction resets step size to `10s`. |
+| **D-Pad Center / Enter** | OSD hidden (short press ≤500ms) | Toggle **Play / Pause** and show the OSD. |
+| **D-Pad Center / Enter** | OSD hidden (long press >500ms) | Open the **Subtitles** drawer. |
+| **D-Pad Up / Down** | OSD hidden | Show the OSD (auto-hides after 5 seconds while playing). |
+| **Menu** (`KEYCODE_MENU`) | Any time in fullscreen | Toggle the **Subtitles** drawer. |
+| **Play / Pause / Play-Pause** | Any time in player | Direct media transport control and show OSD. |
+| **Back** | Drawer open → OSD visible → OSD hidden | Closes open drawer → hides OSD → **minimizes playback into floating 320×180dp In-App PiP** while returning to the UI. |
+
+### In-App Picture-in-Picture (PiP)
+- Pressing **Back** from fullscreen playback (with OSD and drawers closed) smoothly shrinks the live video surface (in `FIT` aspect mode) into a floating `320×180dp` corner PiP overlay while keeping audio, subtitles/timing, and Auto Frame Rate active.
+- Browse **Home**, **Movies**, **TV Shows**, **Playlists**, or **Files & Sources** while watching; dedicated remote media transport buttons (**Play**, **Pause**, **Play/Pause**, **Stop**) control the PiP stream from any screen.
+- Press **Back** on **Home** (or select the cyan **Now Playing** icon at the bottom of the left navigation rail above **Exit Harbor**) to expand back to fullscreen. Open the OSD and select **Stop** to terminate playback completely.
+
+### OSD Controls & Drawers
+- **Transport Bar**: Play/Pause, **Previous** / **Next** contextual queue skip (`Next Episode`, folder neighbors, or playlist items), Seekbar with speed-adjusted **"Ends at"** wall-clock time, and **Stop**.
+- **Audio**: Switch audio tracks (defaults to **Media Default**, selecting the container's default track unless overridden), toggle **HDMI eARC Passthrough** or **Night Mode (DRC)** (compresses loud peaks and lifts dialogue across mono through 7.1 tracks when local decoding is active), and adjust live **A/V Audio Delay** (ms) with a one-click reset to `0 ms`.
+- **Subtitles**: Switch embedded or sidecar subtitle tracks (defaults to **Forced Only**, suppressing full default subtitles while preserving forced tracks and detecting hyphenated sidecar tags like `.en-sdh.srt`, `.eng-forced.srt`, and `.pt-br.srt`) and adjust live **Subtitle Sync Offset** (ms) with a one-click reset to `0 ms`.
+- **Video**: Cycle **Aspect Mode** (`Auto / Fit (16:9)`, `Zoom / Fill`, `Stretch 16:9`, `Original (90%)`), inspect **Auto Frame Rate** (matches `1x`–`5x` panel cadence without dropping below content FPS), and toggle **Codec Nerd-Stats** (decoder, hardware vs software, resolution + aspect ratio, HDR/HDR10+ profile, FPS, bitrate, dropped frames, eARC passthrough vs PCM audio output status, buffered seconds, and the live SMB/HTTP **Buffer Health Sparkline** graph in Mbps).
+- **Queue**: View and jump between queued items or episodes (automatically scrolls and focuses the currently playing item).
+- **Next-Up Prompt**: Offers the next episode near the end of an episode when **Next-Up Auto-Play** is enabled (receives D-pad focus cleanly for one-click skip or dismiss).
+
+---
+
+## 5. Settings & On-Demand Web Config
+
+Settings (`SettingsScreen`) is organized into a two-pane layout with 9 categories:
+
+1. **Appearance & Views**: Choose Color Theme (`Harbor Cyan`, `Cinema Amber`, `Emerald Slate`, `Crimson Noir`, `Amethyst Dusk`, `Pure OLED Mono`), default view modes independently for **Movies**, **TV Episodes**, **Playlists** (`Poster Grid`, `Wide Grid`, `Detailed List`, `Compact Wall`), and **Files & Sources Default View** (`List`, `Details`, `Tiles`), plus **Show Ratings on Library Media** (`Off` / `TMDB Rating` / `My Rating` / `Both`).
+2. **Home & Navigation**: Hero Banner Style (`Full Banner`, `Compact Banner`, `Hidden`), Home card style (`Poster 2:3` / `Wide 16:9`), section toggles, and side-rail item visibility.
+3. **Playback & HDR**: Default Aspect Ratio Mode (`Auto / Fit (16:9)` default), **HDMI eARC Passthrough**, **Night Mode (Late-Night DRC)**, **Auto Frame Rate (AFR)**, **HDR-Safe Dimmed OSD**, **Next-Up Auto-Play**, and **Preferred Audio Language** (`Media Default` first, or force a language code).
+4. **Subtitles**: **Color** (`SBS Yellow` default), **Font** (`SBS Broadcast (Sans)` default), **Edge Style** (`Black Outline (SBS)` default), **Font Size**, **Background Opacity**, **Vertical Offset**, **Override Embedded Styles**, and **Preferred Subtitle Language** (`Forced Only` default, or force a language / `und`).
+5. **Library & Folders**: Review or remove marked library folders, run **Clean Unscraped Cache**, and restore or clear **Excluded Library Items**.
+6. **Metadata (TMDB)**: Set TMDB v3 API key / v4 Bearer token, test TMDB connectivity, and sign in to your **TMDB Account (QR Code)** to submit, update, and sync star ratings (`0.5`–`10.0`). Enable rating badges on Library cards under **Settings → Appearance & Views → Show Ratings on Library Media** (`Off` / `TMDB Rating` / `My Rating` / `Both`).
+7. **Web Config**: Starts an on-demand local HTTP server (`Ktor CIO`, ports `8080–8089`) protected by a per-session **6-digit PIN** (rate-limited after 5 failed attempts with same-origin form verification) and displays a scannable **QR code**. Open the URL on a phone or laptop on the same LAN to type/paste TMDB keys, add SMB shares (including Wake-on-LAN MAC addresses), add UPnP URLs, or create playlists. Leaving the Web Config pane stops the HTTP server automatically.
+8. **Storage & Backup**: Clear artwork disk cache, switch target SMB share (when multiple SMB shares are saved), and export or restore atomic `VACUUM INTO` `.db` backups via USB/SAF or SMB. Restores display a confirmation dialog, validate the SQLite schema before applying (rolling back automatically if corrupt), stop any active playback, and refresh all library views immediately without restarting Harbor.
+9. **About Harbor**: Version and engine overview.

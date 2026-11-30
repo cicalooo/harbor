@@ -1,0 +1,281 @@
+package com.harbor.tv.data.settings
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.harbor.tv.data.db.FileBrowserViewMode
+import com.harbor.tv.data.db.ViewMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import java.io.IOException
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "harbor_settings")
+
+enum class SubtitleColorPreset(
+    val id: String,
+    val label: String,
+    val sdrRgb: Int,
+    val hdrSafeRgb: Int,
+) {
+    YELLOW("YELLOW", "SBS Yellow", 0xFFE600, 0xB8A81A),
+    WHITE("WHITE", "White", 0xECEFF4, 0xA8ADB8),
+    CYAN("CYAN", "Harbor Cyan", 0x24B9FA, 0x5CA4C7),
+    GREEN("GREEN", "Green", 0x4ADE80, 0x4A9E6B);
+
+    companion object {
+        fun fromId(id: String?): SubtitleColorPreset =
+            entries.firstOrNull { it.id == id } ?: YELLOW
+    }
+}
+
+enum class SubtitleFontPreset(val id: String, val label: String) {
+    SBS_REGULAR("SBS_REGULAR", "SBS Broadcast (Sans)"),
+    SBS_BOLD("SBS_BOLD", "SBS Broadcast Bold"),
+    SYSTEM_SANS("SYSTEM_SANS", "System Sans"),
+    SYSTEM_SERIF("SYSTEM_SERIF", "Serif");
+
+    companion object {
+        fun fromId(id: String?): SubtitleFontPreset =
+            entries.firstOrNull { it.id == id } ?: SBS_REGULAR
+    }
+}
+
+enum class SubtitleEdgePreset(val id: String, val label: String) {
+    OUTLINE("OUTLINE", "Black Outline (SBS)"),
+    DROP_SHADOW("DROP_SHADOW", "Drop Shadow"),
+    NONE("NONE", "None");
+
+    companion object {
+        fun fromId(id: String?): SubtitleEdgePreset =
+            entries.firstOrNull { it.id == id } ?: OUTLINE
+    }
+}
+
+enum class HarborThemePreset(
+    val id: String,
+    val label: String,
+    val accentRgb: Int,
+) {
+    HARBOR_CYAN("HARBOR_CYAN", "Harbor Cyan", 0x24B9FA),
+    MIDNIGHT_AMBER("MIDNIGHT_AMBER", "Cinema Amber", 0xF59E0B),
+    EMERALD_SLATE("EMERALD_SLATE", "Emerald Slate", 0x34D399),
+    CRIMSON_NOIR("CRIMSON_NOIR", "Crimson Noir", 0xF43F5E),
+    AMETHYST_DUSK("AMETHYST_DUSK", "Amethyst Dusk", 0xA78BFA),
+    PURE_OLED("PURE_OLED", "Pure OLED Mono", 0xE2E8F0);
+
+    companion object {
+        fun fromId(id: String?): HarborThemePreset =
+            entries.firstOrNull { it.id == id } ?: HARBOR_CYAN
+    }
+}
+
+enum class HomeHeroStyle(val id: String, val label: String) {
+    FULL("FULL", "Full Banner"),
+    COMPACT("COMPACT", "Compact Banner"),
+    HIDDEN("HIDDEN", "Hidden");
+
+    companion object {
+        fun fromId(id: String?): HomeHeroStyle =
+            entries.firstOrNull { it.id == id } ?: FULL
+    }
+}
+
+enum class HomeRowCardStyle(val id: String, val label: String) {
+    POSTER("POSTER", "Poster (2:3)"),
+    WIDE("WIDE", "Wide (16:9)");
+
+    companion object {
+        fun fromId(id: String?): HomeRowCardStyle =
+            entries.firstOrNull { it.id == id } ?: POSTER
+    }
+}
+
+enum class RatingDisplayMode(val id: String, val label: String) {
+    OFF("OFF", "Off"),
+    TMDB("TMDB", "TMDB Rating"),
+    USER("USER", "My Rating"),
+    BOTH("BOTH", "Both (TMDB & Mine)");
+
+    companion object {
+        fun fromId(id: String?): RatingDisplayMode =
+            entries.firstOrNull { it.id == id } ?: OFF
+    }
+}
+
+data class AppSettings(
+    val tmdbApiKey: String = "",
+    val tmdbSessionId: String = "",
+    val tmdbAccountName: String = "",
+    val ratingDisplayMode: RatingDisplayMode = RatingDisplayMode.OFF,
+    val earcPassthroughEnabled: Boolean = false,
+    val autoFrameRateEnabled: Boolean = true,
+    val hdrSafeOsdEnabled: Boolean = true,
+    val defaultAudioLanguage: String = "auto",
+    val defaultSubtitleLanguage: String = "auto",
+    val subtitleFontSizeSp: Float = 24f,
+    val subtitleOpacity: Float = 0.75f,
+    val subtitleVerticalOffsetFraction: Float = 0.08f,
+    val subtitleColor: SubtitleColorPreset = SubtitleColorPreset.YELLOW,
+    val subtitleFont: SubtitleFontPreset = SubtitleFontPreset.SBS_REGULAR,
+    val subtitleEdge: SubtitleEdgePreset = SubtitleEdgePreset.OUTLINE,
+    val overrideEmbeddedSubtitleStyles: Boolean = true,
+    val ultrawideSubtitleShiftEnabled: Boolean = false,
+    val nightModeEnabled: Boolean = false,
+    val nextUpEnabled: Boolean = true,
+    val themePreset: HarborThemePreset = HarborThemePreset.HARBOR_CYAN,
+    val defaultMoviesViewMode: ViewMode = ViewMode.POSTER_GRID,
+    val defaultTvEpisodesViewMode: ViewMode = ViewMode.WIDE_GRID,
+    val defaultSourcesViewMode: FileBrowserViewMode = FileBrowserViewMode.LIST,
+    val defaultPlaylistsViewMode: ViewMode = ViewMode.WIDE_GRID,
+    val homeHeroStyle: HomeHeroStyle = HomeHeroStyle.FULL,
+    val homeRowCardStyle: HomeRowCardStyle = HomeRowCardStyle.POSTER,
+    val homeShowContinueWatching: Boolean = true,
+    val homeShowRecentlyAdded: Boolean = true,
+    val homeShowPinnedPlaylists: Boolean = true,
+    val homeShowHeroBadges: Boolean = true,
+    val showNavMovies: Boolean = true,
+    val showNavTvShows: Boolean = true,
+    val showNavPlaylists: Boolean = true,
+    val showNavSources: Boolean = true,
+    val defaultAspectModeId: String = "FIT",
+)
+
+class SettingsRepository(private val context: Context) {
+
+    private object Keys {
+        val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
+        val TMDB_SESSION_ID = stringPreferencesKey("tmdb_session_id")
+        val TMDB_ACCOUNT_NAME = stringPreferencesKey("tmdb_account_name")
+        val RATING_DISPLAY_MODE = stringPreferencesKey("rating_display_mode")
+        val EARC_PASSTHROUGH = booleanPreferencesKey("earc_passthrough")
+        val AUTO_FRAME_RATE = booleanPreferencesKey("auto_frame_rate")
+        val HDR_SAFE_OSD = booleanPreferencesKey("hdr_safe_osd")
+        val DEFAULT_AUDIO_LANG = stringPreferencesKey("default_audio_lang")
+        val DEFAULT_SUB_LANG = stringPreferencesKey("default_sub_lang")
+        val SUB_FONT_SIZE = floatPreferencesKey("sub_font_size")
+        val SUB_OPACITY = floatPreferencesKey("sub_opacity")
+        val SUB_VERTICAL_OFFSET = floatPreferencesKey("sub_vertical_offset")
+        val SUB_COLOR = stringPreferencesKey("sub_color")
+        val SUB_FONT = stringPreferencesKey("sub_font")
+        val SUB_EDGE = stringPreferencesKey("sub_edge")
+        val SUB_OVERRIDE_STYLES = booleanPreferencesKey("sub_override_styles")
+        val ULTRAWIDE_SUB_SHIFT = booleanPreferencesKey("ultrawide_sub_shift")
+        val NIGHT_MODE_DRC = booleanPreferencesKey("night_mode_drc")
+        val NEXT_UP_ENABLED = booleanPreferencesKey("next_up_enabled")
+        val THEME_PRESET = stringPreferencesKey("theme_preset")
+        val DEFAULT_MOVIES_VIEW = stringPreferencesKey("default_movies_view")
+        val DEFAULT_TV_EPISODES_VIEW = stringPreferencesKey("default_tv_episodes_view")
+        val DEFAULT_SOURCES_VIEW = stringPreferencesKey("default_sources_view")
+        val DEFAULT_PLAYLISTS_VIEW = stringPreferencesKey("default_playlists_view")
+        val HOME_HERO_STYLE = stringPreferencesKey("home_hero_style")
+        val HOME_ROW_CARD_STYLE = stringPreferencesKey("home_row_card_style")
+        val HOME_SHOW_CONTINUE = booleanPreferencesKey("home_show_continue")
+        val HOME_SHOW_RECENT = booleanPreferencesKey("home_show_recent")
+        val HOME_SHOW_PINNED = booleanPreferencesKey("home_show_pinned")
+        val HOME_SHOW_HERO_BADGES = booleanPreferencesKey("home_show_hero_badges")
+        val SHOW_NAV_MOVIES = booleanPreferencesKey("show_nav_movies")
+        val SHOW_NAV_TV_SHOWS = booleanPreferencesKey("show_nav_tv_shows")
+        val SHOW_NAV_PLAYLISTS = booleanPreferencesKey("show_nav_playlists")
+        val SHOW_NAV_SOURCES = booleanPreferencesKey("show_nav_sources")
+        val DEFAULT_ASPECT_MODE = stringPreferencesKey("default_aspect_mode")
+    }
+
+    val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data
+        .catch { e ->
+            if (e is IOException) emit(emptyPreferences()) else throw e
+        }
+        .map { prefs ->
+        AppSettings(
+            tmdbApiKey = prefs[Keys.TMDB_API_KEY] ?: "",
+            tmdbSessionId = prefs[Keys.TMDB_SESSION_ID] ?: "",
+            tmdbAccountName = prefs[Keys.TMDB_ACCOUNT_NAME] ?: "",
+            ratingDisplayMode = RatingDisplayMode.fromId(prefs[Keys.RATING_DISPLAY_MODE]),
+            earcPassthroughEnabled = prefs[Keys.EARC_PASSTHROUGH] ?: false,
+            autoFrameRateEnabled = prefs[Keys.AUTO_FRAME_RATE] ?: true,
+            hdrSafeOsdEnabled = prefs[Keys.HDR_SAFE_OSD] ?: true,
+            defaultAudioLanguage = prefs[Keys.DEFAULT_AUDIO_LANG] ?: "auto",
+            defaultSubtitleLanguage = prefs[Keys.DEFAULT_SUB_LANG] ?: "auto",
+            subtitleFontSizeSp = prefs[Keys.SUB_FONT_SIZE] ?: 24f,
+            subtitleOpacity = prefs[Keys.SUB_OPACITY] ?: 0.75f,
+            subtitleVerticalOffsetFraction = prefs[Keys.SUB_VERTICAL_OFFSET] ?: 0.08f,
+            subtitleColor = SubtitleColorPreset.fromId(prefs[Keys.SUB_COLOR]),
+            subtitleFont = SubtitleFontPreset.fromId(prefs[Keys.SUB_FONT]),
+            subtitleEdge = SubtitleEdgePreset.fromId(prefs[Keys.SUB_EDGE]),
+            overrideEmbeddedSubtitleStyles = prefs[Keys.SUB_OVERRIDE_STYLES] ?: true,
+            ultrawideSubtitleShiftEnabled = prefs[Keys.ULTRAWIDE_SUB_SHIFT] ?: false,
+            nightModeEnabled = prefs[Keys.NIGHT_MODE_DRC] ?: false,
+            nextUpEnabled = prefs[Keys.NEXT_UP_ENABLED] ?: true,
+            themePreset = HarborThemePreset.fromId(prefs[Keys.THEME_PRESET]),
+            defaultMoviesViewMode = ViewMode.fromId(prefs[Keys.DEFAULT_MOVIES_VIEW] ?: ViewMode.POSTER_GRID.id),
+            defaultTvEpisodesViewMode = ViewMode.fromId(prefs[Keys.DEFAULT_TV_EPISODES_VIEW] ?: ViewMode.WIDE_GRID.id),
+            defaultSourcesViewMode = FileBrowserViewMode.fromId(prefs[Keys.DEFAULT_SOURCES_VIEW]),
+            defaultPlaylistsViewMode = ViewMode.fromId(prefs[Keys.DEFAULT_PLAYLISTS_VIEW] ?: ViewMode.WIDE_GRID.id),
+            homeHeroStyle = HomeHeroStyle.fromId(prefs[Keys.HOME_HERO_STYLE]),
+            homeRowCardStyle = HomeRowCardStyle.fromId(prefs[Keys.HOME_ROW_CARD_STYLE]),
+            homeShowContinueWatching = prefs[Keys.HOME_SHOW_CONTINUE] ?: true,
+            homeShowRecentlyAdded = prefs[Keys.HOME_SHOW_RECENT] ?: true,
+            homeShowPinnedPlaylists = prefs[Keys.HOME_SHOW_PINNED] ?: true,
+            homeShowHeroBadges = prefs[Keys.HOME_SHOW_HERO_BADGES] ?: true,
+            showNavMovies = prefs[Keys.SHOW_NAV_MOVIES] ?: true,
+            showNavTvShows = prefs[Keys.SHOW_NAV_TV_SHOWS] ?: true,
+            showNavPlaylists = prefs[Keys.SHOW_NAV_PLAYLISTS] ?: true,
+            showNavSources = prefs[Keys.SHOW_NAV_SOURCES] ?: true,
+            defaultAspectModeId = prefs[Keys.DEFAULT_ASPECT_MODE] ?: "FIT",
+        )
+    }
+
+    suspend fun setTmdbApiKey(key: String) = update { it[Keys.TMDB_API_KEY] = key.trim() }
+    suspend fun setRatingDisplayMode(mode: RatingDisplayMode) = update { it[Keys.RATING_DISPLAY_MODE] = mode.id }
+    suspend fun setTmdbAccountSession(sessionId: String, accountName: String) = update {
+        it[Keys.TMDB_SESSION_ID] = sessionId.trim()
+        it[Keys.TMDB_ACCOUNT_NAME] = accountName.trim()
+    }
+    suspend fun clearTmdbAccountSession() = update {
+        it.remove(Keys.TMDB_SESSION_ID)
+        it.remove(Keys.TMDB_ACCOUNT_NAME)
+    }
+    suspend fun setEarcPassthrough(enabled: Boolean) = update { it[Keys.EARC_PASSTHROUGH] = enabled }
+    suspend fun setAutoFrameRate(enabled: Boolean) = update { it[Keys.AUTO_FRAME_RATE] = enabled }
+    suspend fun setHdrSafeOsd(enabled: Boolean) = update { it[Keys.HDR_SAFE_OSD] = enabled }
+    suspend fun setDefaultAudioLanguage(lang: String) = update { it[Keys.DEFAULT_AUDIO_LANG] = lang.trim() }
+    suspend fun setDefaultSubtitleLanguage(lang: String) = update { it[Keys.DEFAULT_SUB_LANG] = lang.trim() }
+    suspend fun setSubtitleFontSizeSp(size: Float) = update { it[Keys.SUB_FONT_SIZE] = size.coerceIn(14f, 44f) }
+    suspend fun setSubtitleOpacity(opacity: Float) = update { it[Keys.SUB_OPACITY] = opacity.coerceIn(0.25f, 1.0f) }
+    suspend fun setSubtitleVerticalOffsetFraction(fraction: Float) = update {
+        it[Keys.SUB_VERTICAL_OFFSET] = fraction.coerceIn(0.02f, 0.30f)
+    }
+    suspend fun setSubtitleColor(preset: SubtitleColorPreset) = update { it[Keys.SUB_COLOR] = preset.id }
+    suspend fun setSubtitleFont(preset: SubtitleFontPreset) = update { it[Keys.SUB_FONT] = preset.id }
+    suspend fun setSubtitleEdge(preset: SubtitleEdgePreset) = update { it[Keys.SUB_EDGE] = preset.id }
+    suspend fun setOverrideEmbeddedSubtitleStyles(enabled: Boolean) = update { it[Keys.SUB_OVERRIDE_STYLES] = enabled }
+    suspend fun setUltrawideSubtitleShift(enabled: Boolean) = update { it[Keys.ULTRAWIDE_SUB_SHIFT] = enabled }
+    suspend fun setNightModeEnabled(enabled: Boolean) = update { it[Keys.NIGHT_MODE_DRC] = enabled }
+    suspend fun setNextUpEnabled(enabled: Boolean) = update { it[Keys.NEXT_UP_ENABLED] = enabled }
+    suspend fun setThemePreset(preset: HarborThemePreset) = update { it[Keys.THEME_PRESET] = preset.id }
+    suspend fun setDefaultMoviesViewMode(mode: ViewMode) = update { it[Keys.DEFAULT_MOVIES_VIEW] = mode.id }
+    suspend fun setDefaultTvEpisodesViewMode(mode: ViewMode) = update { it[Keys.DEFAULT_TV_EPISODES_VIEW] = mode.id }
+    suspend fun setDefaultSourcesViewMode(mode: FileBrowserViewMode) = update { it[Keys.DEFAULT_SOURCES_VIEW] = mode.id }
+    suspend fun setDefaultPlaylistsViewMode(mode: ViewMode) = update { it[Keys.DEFAULT_PLAYLISTS_VIEW] = mode.id }
+    suspend fun setHomeHeroStyle(style: HomeHeroStyle) = update { it[Keys.HOME_HERO_STYLE] = style.id }
+    suspend fun setHomeRowCardStyle(style: HomeRowCardStyle) = update { it[Keys.HOME_ROW_CARD_STYLE] = style.id }
+    suspend fun setHomeShowContinueWatching(show: Boolean) = update { it[Keys.HOME_SHOW_CONTINUE] = show }
+    suspend fun setHomeShowRecentlyAdded(show: Boolean) = update { it[Keys.HOME_SHOW_RECENT] = show }
+    suspend fun setHomeShowPinnedPlaylists(show: Boolean) = update { it[Keys.HOME_SHOW_PINNED] = show }
+    suspend fun setHomeShowHeroBadges(show: Boolean) = update { it[Keys.HOME_SHOW_HERO_BADGES] = show }
+    suspend fun setShowNavMovies(show: Boolean) = update { it[Keys.SHOW_NAV_MOVIES] = show }
+    suspend fun setShowNavTvShows(show: Boolean) = update { it[Keys.SHOW_NAV_TV_SHOWS] = show }
+    suspend fun setShowNavPlaylists(show: Boolean) = update { it[Keys.SHOW_NAV_PLAYLISTS] = show }
+    suspend fun setShowNavSources(show: Boolean) = update { it[Keys.SHOW_NAV_SOURCES] = show }
+    suspend fun setDefaultAspectModeId(modeId: String) = update { it[Keys.DEFAULT_ASPECT_MODE] = modeId }
+
+    private suspend fun update(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        context.settingsDataStore.edit(block)
+    }
+}

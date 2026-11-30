@@ -1,0 +1,1431 @@
+package com.harbor.tv.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
+import androidx.tv.material3.Border
+import androidx.tv.material3.Button
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Switch
+import androidx.tv.material3.Text
+import com.harbor.tv.BuildConfig
+import com.harbor.tv.HarborApplication
+import com.harbor.tv.data.backup.DatabaseBackupManager
+import com.harbor.tv.data.db.FileBrowserViewMode
+import com.harbor.tv.data.db.LibraryContentType
+import com.harbor.tv.data.db.SourceType
+import com.harbor.tv.data.db.ViewMode
+import com.harbor.tv.data.settings.HarborThemePreset
+import com.harbor.tv.data.settings.HomeHeroStyle
+import com.harbor.tv.data.settings.HomeRowCardStyle
+import com.harbor.tv.data.settings.RatingDisplayMode
+import com.harbor.tv.data.settings.SubtitleColorPreset
+import com.harbor.tv.data.settings.SubtitleEdgePreset
+import com.harbor.tv.data.settings.SubtitleFontPreset
+import com.harbor.tv.player.AspectZoomMode
+import com.harbor.tv.ui.HarborViewModel
+import com.harbor.tv.ui.components.ConfirmActionDialog
+import com.harbor.tv.ui.components.HarborTextField
+import com.harbor.tv.ui.components.QrCodeView
+import com.harbor.tv.ui.components.TmdbAccountSignInDialog
+import com.harbor.tv.ui.components.containFocusEdges
+import com.harbor.tv.ui.components.listEdgeProperties
+import com.harbor.tv.ui.components.requestFocusWithRetry
+import com.harbor.tv.ui.theme.HarborColors
+import com.harbor.tv.webconfig.WebConfigServer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private enum class SettingsCategory(
+    val label: String,
+    val icon: ImageVector,
+    val hasFocusableControls: Boolean = true,
+) {
+    APPEARANCE("Appearance & Views", Icons.Default.Palette),
+    HOME_NAV("Home & Navigation", Icons.Default.Home),
+    PLAYBACK("Playback & HDR", Icons.Default.Tv),
+    SUBTITLES("Subtitles", Icons.Default.Subtitles),
+    LIBRARY("Library & Folders", Icons.Default.Folder),
+    METADATA("Metadata (TMDB)", Icons.Default.Movie),
+    WEB_CONFIG("Web Config", Icons.Default.QrCode2),
+    STORAGE("Storage & Backup", Icons.Default.Storage),
+    ABOUT("About Harbor", Icons.Default.Info, hasFocusableControls = false),
+}
+
+private fun <T> cyclePreset(presets: List<T>, current: T): T {
+    val idx = presets.indexOf(current)
+    return presets[(idx + 1).coerceAtLeast(0) % presets.size]
+}
+
+private val LANG_PRESETS = listOf("auto", "en", "ja", "ko", "es", "fr", "de", "und")
+private val FONT_SIZE_PRESETS = listOf(18f, 20f, 22f, 24f, 26f, 28f, 32f, 36f)
+private val OPACITY_PRESETS = listOf(0.50f, 0.65f, 0.75f, 0.85f, 1.00f)
+private val OFFSET_PRESETS = listOf(0.04f, 0.08f, 0.12f, 0.16f, 0.20f)
+
+@Composable
+fun SettingsScreen(
+    viewModel: HarborViewModel,
+    primaryFocusRequester: FocusRequester = remember { FocusRequester() },
+    onBeforeDbRestore: () -> Unit = {},
+) {
+    val settings by viewModel.settings.collectAsState()
+    val sources by viewModel.sources.collectAsState()
+    val libraryFolders by viewModel.libraryFolders.collectAsState()
+    val excludedItems by viewModel.excludedItems.collectAsState()
+    val cacheBytes by viewModel.imageCacheSizeBytes.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    var activeCategory by remember { mutableStateOf(SettingsCategory.APPEARANCE) }
+    var editingTmdbKey by remember { mutableStateOf(false) }
+    var editingSmbPath by remember { mutableStateOf(false) }
+    var showTmdbSignIn by remember { mutableStateOf(false) }
+    var showExcludedDialog by remember { mutableStateOf(false) }
+    var smbBackupPath by remember { mutableStateOf("harbor-backup.db") }
+    var selectedSmbBackupIdx by remember { mutableIntStateOf(0) }
+    var confirmSmbRestoreTarget by remember { mutableStateOf<com.harbor.tv.data.db.MediaSourceEntity?>(null) }
+    var confirmUriRestoreTarget by remember { mutableStateOf<android.net.Uri?>(null) }
+    var rightPaneFocused by remember { mutableStateOf(false) }
+
+    val activeCategoryFocusRequester = primaryFocusRequester
+    val firstSettingFocusRequester = remember(activeCategory) { FocusRequester() }
+
+    BackHandler(
+        enabled = rightPaneFocused &&
+            !editingTmdbKey &&
+            !editingSmbPath &&
+            !showTmdbSignIn &&
+            !showExcludedDialog &&
+            confirmSmbRestoreTarget == null &&
+            confirmUriRestoreTarget == null,
+    ) {
+        scope.launch { activeCategoryFocusRequester.requestFocusWithRetry() }
+    }
+
+    val exportDbLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null) viewModel.exportBackupToUri(uri)
+    }
+
+    val importDbLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) confirmUriRestoreTarget = uri
+    }
+
+    val smbSources = sources.filter { it.type == SourceType.SMB }
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(vertical = 12.dp, horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Left category sidebar (remote friendly Up/Down/Right)
+        Column(
+            modifier = Modifier
+                .width(210.dp)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineMedium,
+                color = HarborColors.TextPrimary,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(vertical = 2.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .focusRestorer(activeCategoryFocusRequester)
+                    .focusGroup(),
+            ) {
+                itemsIndexed(SettingsCategory.entries, key = { _, cat -> cat.name }) { idx, cat ->
+                    val selected = cat == activeCategory
+                    var focused by remember { mutableStateOf(false) }
+                    Surface(
+                        onClick = {
+                            activeCategory = cat
+                            if (cat.hasFocusableControls) {
+                                scope.launch { firstSettingFocusRequester.requestFocusWithRetry() }
+                            }
+                        },
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = if (selected) HarborColors.SurfaceElevated else HarborColors.Surface,
+                            focusedContainerColor = HarborColors.SurfaceHighlight,
+                        ),
+                        border = ClickableSurfaceDefaults.border(
+                            focusedBorder = Border(BorderStroke(2.dp, HarborColors.Cyan), shape = RoundedCornerShape(8.dp)),
+                        ),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(if (focused) 1f else 0f)
+                            .let { if (selected) it.focusRequester(activeCategoryFocusRequester) else it }
+                            .focusProperties {
+                                if (idx == 0) up = FocusRequester.Cancel
+                                if (idx == SettingsCategory.entries.lastIndex) down = FocusRequester.Cancel
+                                right = if (cat.hasFocusableControls) firstSettingFocusRequester else FocusRequester.Cancel
+                            }
+                            .onFocusChanged {
+                                focused = it.isFocused
+                                if (it.isFocused) activeCategory = cat
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = cat.icon,
+                                contentDescription = null,
+                                tint = if (selected) HarborColors.Cyan else HarborColors.TextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = cat.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (selected) HarborColors.TextPrimary else HarborColors.TextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Crisp separator between category list and settings rows
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(HarborColors.Border),
+        )
+
+        // Right category detail pane — keyed per activeCategory so scroll and focusRestorer never leak across categories
+        key(activeCategory) {
+            val rightListState = rememberLazyListState()
+            LazyColumn(
+                state = rightListState,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .focusRestorer(firstSettingFocusRequester)
+                    .focusGroup()
+                    .onFocusChanged { rightPaneFocused = it.hasFocus },
+            ) {
+                item {
+                    Text(
+                        text = activeCategory.label,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = HarborColors.Cyan,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+
+                when (activeCategory) {
+                    SettingsCategory.APPEARANCE -> {
+                        item { SettingSectionHeader("THEME") }
+                        item {
+                            SettingStepperRow(
+                                title = "Color Theme",
+                                subtitle = "Changes accent and dark surface tones (Harbor app logo stays cyan)",
+                                valueText = settings.themePreset.label,
+                                swatchColor = Color(settings.themePreset.accentRgb or 0xFF000000.toInt()),
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isFirstRow = true,
+                                modifier = Modifier.focusRequester(firstSettingFocusRequester),
+                                onCycle = {
+                                    viewModel.setThemePreset(cyclePreset(HarborThemePreset.entries, settings.themePreset))
+                                },
+                            )
+                        }
+                        item { SettingSectionHeader("DEFAULT VIEW MODES") }
+                        item {
+                            SettingStepperRow(
+                                title = "Movies Default View",
+                                subtitle = "Sets default layout for Movies screen",
+                                valueText = settings.defaultMoviesViewMode.label,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onCycle = {
+                                    viewModel.setDefaultMoviesViewMode(cyclePreset(ViewMode.entries, settings.defaultMoviesViewMode))
+                                },
+                            )
+                        }
+                        item {
+                            SettingStepperRow(
+                                title = "TV Episodes Default View",
+                                subtitle = "Sets default layout inside TV Show season episode lists",
+                                valueText = settings.defaultTvEpisodesViewMode.label,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onCycle = {
+                                    viewModel.setDefaultTvEpisodesViewMode(cyclePreset(ViewMode.entries, settings.defaultTvEpisodesViewMode))
+                                },
+                            )
+                        }
+                        item {
+                            SettingStepperRow(
+                                title = "Files & Sources Default View",
+                                subtitle = "Compact file browser layout for UPnP, SMB, and USB folders (List / Details / Tiles)",
+                                valueText = settings.defaultSourcesViewMode.label,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onCycle = {
+                                    viewModel.setDefaultSourcesViewMode(cyclePreset(FileBrowserViewMode.entries, settings.defaultSourcesViewMode))
+                                },
+                            )
+                        }
+                        item {
+                            SettingStepperRow(
+                                title = "Playlists Default View",
+                                subtitle = "Sets default layout for Smart Lists and Custom Playlists",
+                                valueText = settings.defaultPlaylistsViewMode.label,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onCycle = {
+                                    viewModel.setDefaultPlaylistsViewMode(cyclePreset(ViewMode.entries, settings.defaultPlaylistsViewMode))
+                                },
+                            )
+                        }
+                        item { SettingSectionHeader("LIBRARY CARDS") }
+                        item {
+                            SettingStepperRow(
+                                title = "Show Ratings on Library Media",
+                                subtitle = "Display TMDB score, your TMDB account rating, or both on Library cards",
+                                valueText = settings.ratingDisplayMode.label,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isLastRow = true,
+                                onCycle = {
+                                    viewModel.setRatingDisplayMode(cyclePreset(RatingDisplayMode.entries, settings.ratingDisplayMode))
+                                },
+                            )
+                        }
+                    }
+
+                    SettingsCategory.HOME_NAV -> {
+                        item { SettingSectionHeader("HOME PAGE LAYOUT") }
+                        item {
+                            SettingStepperRow(
+                                title = "Hero Banner Style",
+                                subtitle = "Controls size or visibility of the top Resume / Featured banner on Home",
+                                valueText = settings.homeHeroStyle.label,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isFirstRow = true,
+                                modifier = Modifier.focusRequester(firstSettingFocusRequester),
+                                onCycle = {
+                                    viewModel.setHomeHeroStyle(cyclePreset(HomeHeroStyle.entries, settings.homeHeroStyle))
+                                },
+                            )
+                        }
+                        item {
+                            SettingStepperRow(
+                                title = "Recently Added & Playlist Card Style",
+                                subtitle = "Choose vertical 2:3 posters or 16:9 widescreen cards on Home rows",
+                                valueText = settings.homeRowCardStyle.label,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onCycle = {
+                                    viewModel.setHomeRowCardStyle(cyclePreset(HomeRowCardStyle.entries, settings.homeRowCardStyle))
+                                },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Show Hero Codec & HDR Badges",
+                                subtitle = "Display 4K, Dolby Vision, HDR10+, and audio badges inside Home Hero",
+                                checked = settings.homeShowHeroBadges,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setHomeShowHeroBadges(!settings.homeShowHeroBadges) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Continue Watching Row",
+                                subtitle = "Show in-progress videos on Home",
+                                checked = settings.homeShowContinueWatching,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setHomeShowContinueWatching(!settings.homeShowContinueWatching) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Recently Added Row",
+                                subtitle = "Show latest indexed films and episodes on Home",
+                                checked = settings.homeShowRecentlyAdded,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setHomeShowRecentlyAdded(!settings.homeShowRecentlyAdded) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Pinned Playlists Rows",
+                                subtitle = "Show starred playlists directly on Home",
+                                checked = settings.homeShowPinnedPlaylists,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setHomeShowPinnedPlaylists(!settings.homeShowPinnedPlaylists) },
+                            )
+                        }
+                        item { SettingSectionHeader("SIDE MENU VISIBILITY (Home & Settings Always Shown)") }
+                        item {
+                            SettingToggleRow(
+                                title = "Show Movies in Side Menu",
+                                subtitle = "Keep Movies tab visible in the left navigation rail",
+                                checked = settings.showNavMovies,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setShowNavMovies(!settings.showNavMovies) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Show TV Shows in Side Menu",
+                                subtitle = "Keep TV Shows tab visible in the left navigation rail",
+                                checked = settings.showNavTvShows,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setShowNavTvShows(!settings.showNavTvShows) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Show Playlists in Side Menu",
+                                subtitle = "Keep Playlists tab visible in the left navigation rail",
+                                checked = settings.showNavPlaylists,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setShowNavPlaylists(!settings.showNavPlaylists) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Show Sources in Side Menu",
+                                subtitle = "Keep Sources tab visible in the left navigation rail",
+                                checked = settings.showNavSources,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isLastRow = true,
+                                onToggle = { viewModel.setShowNavSources(!settings.showNavSources) },
+                            )
+                        }
+                    }
+
+                    SettingsCategory.PLAYBACK -> {
+                        item {
+                            val currentAspect = AspectZoomMode.fromId(settings.defaultAspectModeId)
+                            SettingStepperRow(
+                                title = "Default Aspect Ratio Mode",
+                                subtitle = "Assumes 16:9 TV display; Auto / Fit letterboxes widescreen instead of stretching",
+                                valueText = currentAspect.label,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isFirstRow = true,
+                                modifier = Modifier.focusRequester(firstSettingFocusRequester),
+                                onCycle = {
+                                    viewModel.setDefaultAspectMode(cyclePreset(AspectZoomMode.entries, currentAspect))
+                                },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "eARC Bitstream Passthrough",
+                                subtitle = "Pass AC-3 / E-AC-3 / DTS / TrueHD to AVR or soundbar. Turn OFF to decode locally via FFmpeg.",
+                                checked = settings.earcPassthroughEnabled,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setEarcPassthrough(!settings.earcPassthroughEnabled) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Night Mode (Late-Night DRC)",
+                                subtitle = "Compress loud peaks and boost dialogue during Local PCM playback.",
+                                checked = settings.nightModeEnabled,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setNightModeEnabled(!settings.nightModeEnabled) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Auto Frame Rate (AFR) Matching",
+                                subtitle = "Match display refresh rate to 23.976 / 24 / 25 / 30 / 50 / 60 Hz on playback start.",
+                                checked = settings.autoFrameRateEnabled,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setAutoFrameRate(!settings.autoFrameRateEnabled) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "HDR-Safe Dimmed OSD & Subtitles",
+                                subtitle = "Cap OSD and subtitle brightness (~65% luminance) during HDR10+ & Dolby Vision playback.",
+                                checked = settings.hdrSafeOsdEnabled,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setHdrSafeOsd(!settings.hdrSafeOsdEnabled) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Next-Up Auto-Play Card",
+                                subtitle = "Show 10-second countdown prompt 25s before episode or playlist item finishes.",
+                                checked = settings.nextUpEnabled,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setNextUp(!settings.nextUpEnabled) },
+                            )
+                        }
+                        item {
+                            val audioDisplay = if (settings.defaultAudioLanguage.equals("auto", ignoreCase = true) ||
+                                settings.defaultAudioLanguage.isBlank()
+                            ) {
+                                "Media Default"
+                            } else {
+                                settings.defaultAudioLanguage.uppercase(Locale.US)
+                            }
+                            SettingStepperRow(
+                                title = "Preferred Audio Language",
+                                subtitle = "Media Default picks the container's default track; press OK to override",
+                                valueText = audioDisplay,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isLastRow = true,
+                                onCycle = {
+                                    val next = cycleList(LANG_PRESETS, settings.defaultAudioLanguage.lowercase(Locale.US))
+                                    viewModel.setDefaultAudioLanguage(next)
+                                },
+                            )
+                        }
+                    }
+
+                    SettingsCategory.SUBTITLES -> {
+                        item {
+                            SettingStepperRow(
+                                title = "Subtitle Color",
+                                subtitle = "Applies to text subtitles (SRT / VTT / ASS) when supported; default matches SBS Australia yellow",
+                                valueText = settings.subtitleColor.label,
+                                swatchColor = Color(settings.subtitleColor.sdrRgb or 0xFF000000.toInt()),
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isFirstRow = true,
+                                modifier = Modifier.focusRequester(firstSettingFocusRequester),
+                                onCycle = {
+                                    val presets = SubtitleColorPreset.entries
+                                    val next = presets[(settings.subtitleColor.ordinal + 1) % presets.size]
+                                    viewModel.setSubtitleColor(next)
+                                },
+                            )
+                        }
+                        item {
+                            SettingStepperRow(
+                                title = "Subtitle Font",
+                                subtitle = "Press OK to switch between SBS Broadcast Sans, Bold, and system typefaces",
+                                valueText = settings.subtitleFont.label,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onCycle = {
+                                    val presets = SubtitleFontPreset.entries
+                                    val next = presets[(settings.subtitleFont.ordinal + 1) % presets.size]
+                                    viewModel.setSubtitleFont(next)
+                                },
+                            )
+                        }
+                        item {
+                            SettingStepperRow(
+                                title = "Subtitle Outline",
+                                subtitle = "SBS style uses a crisp black outline around yellow text",
+                                valueText = settings.subtitleEdge.label,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onCycle = {
+                                    val presets = SubtitleEdgePreset.entries
+                                    val next = presets[(settings.subtitleEdge.ordinal + 1) % presets.size]
+                                    viewModel.setSubtitleEdge(next)
+                                },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Override Embedded Subtitle Colors",
+                                subtitle = "Force Harbor's selected subtitle color instead of file-embedded text styling.",
+                                checked = settings.overrideEmbeddedSubtitleStyles,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setOverrideEmbeddedSubtitleStyles(!settings.overrideEmbeddedSubtitleStyles) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Ultrawide Letterbox Caption Shift",
+                                subtitle = "Shift 2.39:1 / 2.35:1 frames upward so captions sit cleanly inside the lower black bar.",
+                                checked = settings.ultrawideSubtitleShiftEnabled,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onToggle = { viewModel.setUltrawideSubtitleShift(!settings.ultrawideSubtitleShiftEnabled) },
+                            )
+                        }
+                        item {
+                            SettingStepperRow(
+                                title = "Subtitle Font Size",
+                                subtitle = "Press OK to cycle text size",
+                                valueText = "${settings.subtitleFontSizeSp.toInt()} sp",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onCycle = {
+                                    val next = cycleNearestFloat(FONT_SIZE_PRESETS, settings.subtitleFontSizeSp)
+                                    viewModel.setSubtitleFontSize(next)
+                                },
+                            )
+                        }
+                        item {
+                            SettingStepperRow(
+                                title = "Subtitle Opacity",
+                                subtitle = "Press OK to cycle opacity",
+                                valueText = "${(settings.subtitleOpacity * 100f).roundToInt()}%",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onCycle = {
+                                    val next = cycleNearestFloat(OPACITY_PRESETS, settings.subtitleOpacity)
+                                    viewModel.setSubtitleOpacity(next)
+                                },
+                            )
+                        }
+                        item {
+                            SettingStepperRow(
+                                title = "Subtitle Vertical Position",
+                                subtitle = "Distance above bottom edge of screen",
+                                valueText = "${(settings.subtitleVerticalOffsetFraction * 100f).roundToInt()}%",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onCycle = {
+                                    val next = cycleNearestFloat(OFFSET_PRESETS, settings.subtitleVerticalOffsetFraction)
+                                    viewModel.setSubtitleVerticalOffset(next)
+                                },
+                            )
+                        }
+                        item {
+                            val subDisplay = if (settings.defaultSubtitleLanguage.equals("auto", ignoreCase = true) ||
+                                settings.defaultSubtitleLanguage.isBlank()
+                            ) {
+                                "Forced Only"
+                            } else {
+                                settings.defaultSubtitleLanguage.uppercase(Locale.US)
+                            }
+                            SettingStepperRow(
+                                title = "Preferred Subtitle Language",
+                                subtitle = "Forced Only ignores default full subtitles and keeps forced tracks active",
+                                valueText = subDisplay,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isLastRow = true,
+                                onCycle = {
+                                    val next = cycleList(LANG_PRESETS, settings.defaultSubtitleLanguage.lowercase(Locale.US))
+                                    viewModel.setDefaultSubtitleLanguage(next)
+                                },
+                            )
+                        }
+                    }
+
+                    SettingsCategory.LIBRARY -> {
+                        item { SettingSectionHeader("LIBRARY SCANNING") }
+                        item {
+                            SettingActionRow(
+                                title = "Scan & Scrape All Library Folders",
+                                subtitle = if (libraryFolders.isEmpty()) {
+                                    "No folders marked yet (go to Sources -> Mark Folder), scrapes unmatched indexed items"
+                                } else {
+                                    "Scan ${libraryFolders.size} marked folder(s) (Films & TV Shows) and scrape TMDB metadata"
+                                },
+                                actionLabel = "Scan & Scrape",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isFirstRow = true,
+                                onClick = { viewModel.scanAndScrapeAllLibraryFolders() },
+                                modifier = Modifier.focusRequester(firstSettingFocusRequester),
+                            )
+                        }
+                        item {
+                            SettingActionRow(
+                                title = "Clean Unscraped Cache",
+                                subtitle = "Remove browsed/unmarked items that have no TMDB metadata from library cache",
+                                actionLabel = "Clean",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onClick = { viewModel.cleanUnscrapedEntries() },
+                            )
+                        }
+                        item {
+                            SettingActionRow(
+                                title = "Excluded Library Items",
+                                subtitle = if (excludedItems.isEmpty()) {
+                                    "No items removed & excluded from library scans"
+                                } else {
+                                    "${excludedItems.size} item(s) hidden from future scans — restore anytime"
+                                },
+                                actionLabel = if (excludedItems.isEmpty()) "0 Items" else "Manage (${excludedItems.size})",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isLastRow = libraryFolders.isEmpty(),
+                                onClick = { showExcludedDialog = true },
+                            )
+                        }
+                        item { SettingSectionHeader("MARKED SCRAPE FOLDERS") }
+                        if (libraryFolders.isEmpty()) {
+                            item {
+                                Text(
+                                    text = "Open Sources, navigate to a Film or TV Shows folder, and select Mark Folder to manage scrape paths here.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = HarborColors.TextSecondary,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                                )
+                            }
+                        } else {
+                            itemsIndexed(libraryFolders, key = { _, it -> "${it.sourceId}::${it.folderId}" }) { idx, folder ->
+                                val typeLabel = when (folder.contentType) {
+                                    LibraryContentType.MOVIES -> "Films"
+                                    LibraryContentType.TV_SHOWS -> "TV Shows"
+                                    else -> "Auto-Sort"
+                                }
+                                SettingActionRow(
+                                    title = "${folder.sourceName}: ${folder.folderPath}",
+                                    subtitle = "Marked as $typeLabel",
+                                    actionLabel = "Remove",
+                                    leftFocusTarget = activeCategoryFocusRequester,
+                                    isLastRow = idx == libraryFolders.lastIndex,
+                                    onClick = {
+                                        scope.launch { firstSettingFocusRequester.requestFocusWithRetry() }
+                                        viewModel.unmarkLibraryFolder(folder.sourceId, folder.folderId)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsCategory.METADATA -> {
+                        item { SettingSectionHeader("TMDB CREDENTIALS") }
+                        item {
+                            val masked = if (settings.tmdbApiKey.isBlank()) {
+                                "Not configured (tap OK to enter)"
+                            } else {
+                                "Configured (••••${settings.tmdbApiKey.takeLast(4)})"
+                            }
+                            SettingActionRow(
+                                title = "TMDB API Key / Bearer Token",
+                                subtitle = masked,
+                                actionLabel = "Edit",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isFirstRow = true,
+                                modifier = Modifier.focusRequester(firstSettingFocusRequester),
+                                onClick = { editingTmdbKey = true },
+                            )
+                        }
+                        item {
+                            SettingActionRow(
+                                title = "Test TMDB Connection",
+                                subtitle = "Verify API key / read access token against api.themoviedb.org",
+                                actionLabel = "Test",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onClick = { viewModel.testTmdbKey(settings.tmdbApiKey) },
+                            )
+                        }
+                        item { SettingSectionHeader("TMDB ACCOUNT (FOR RATINGS)") }
+                        item {
+                            val isSignedIn = settings.tmdbSessionId.isNotBlank()
+                            SettingActionRow(
+                                title = "TMDB Account Sign-In",
+                                subtitle = if (isSignedIn) {
+                                    "Signed in as ${settings.tmdbAccountName.ifBlank { "TMDB User" }} (syncs ratings)"
+                                } else {
+                                    "Not signed in — QR code approval required to submit & update TMDB ratings"
+                                },
+                                actionLabel = if (isSignedIn) "Sign Out" else "Sign In (QR)",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isLastRow = true,
+                                onClick = {
+                                    if (isSignedIn) viewModel.signOutTmdbAccount()
+                                    else showTmdbSignIn = true
+                                },
+                            )
+                        }
+                        item {
+                            Text(
+                                text = "Manage marked scrape folders and trigger library scans under Library & Folders.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = HarborColors.TextSecondary,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+
+                    SettingsCategory.WEB_CONFIG -> {
+                        item {
+                            WebConfigPane(
+                                firstFocusRequester = firstSettingFocusRequester,
+                                leftFocusTarget = activeCategoryFocusRequester,
+                            )
+                        }
+                    }
+
+                    SettingsCategory.STORAGE -> {
+                        val mb = String.format(Locale.US, "%.1f MB", cacheBytes / (1024f * 1024f))
+                        item {
+                            SettingActionRow(
+                                title = "Clear Artwork Disk Cache",
+                                subtitle = "Current Coil cache usage: $mb (512 MB max)",
+                                actionLabel = "Clear",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isFirstRow = true,
+                                modifier = Modifier.focusRequester(firstSettingFocusRequester),
+                                onClick = { viewModel.clearImageCache() },
+                            )
+                        }
+                        item {
+                            SettingActionRow(
+                                title = "Export Database to USB / Local",
+                                subtitle = "Save watch history, scraped metadata, and playlists to a .db file",
+                                actionLabel = "Export",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                onClick = { exportDbLauncher.launch(DatabaseBackupManager.defaultBackupFilename()) },
+                            )
+                        }
+                        item {
+                            SettingActionRow(
+                                title = "Restore Database from USB / Local",
+                                subtitle = "Import a previously exported Harbor SQLite backup",
+                                actionLabel = "Restore",
+                                leftFocusTarget = activeCategoryFocusRequester,
+                                isLastRow = smbSources.isEmpty(),
+                                onClick = { importDbLauncher.launch(arrayOf("*/*")) },
+                            )
+                        }
+                        if (smbSources.isNotEmpty()) {
+                            val safeSmbIdx = selectedSmbBackupIdx.coerceIn(0, smbSources.lastIndex)
+                            val targetSmb = smbSources[safeSmbIdx]
+                            if (smbSources.size > 1) {
+                                item {
+                                    SettingActionRow(
+                                        title = "SMB Backup Target Share",
+                                        subtitle = "${targetSmb.name} (//${targetSmb.host}/${targetSmb.shareName})",
+                                        actionLabel = "Next",
+                                        leftFocusTarget = activeCategoryFocusRequester,
+                                        onClick = { selectedSmbBackupIdx = (safeSmbIdx + 1) % smbSources.size },
+                                    )
+                                }
+                            }
+                            item {
+                                SettingActionRow(
+                                    title = "SMB Backup Filename (${targetSmb.name})",
+                                    subtitle = smbBackupPath,
+                                    actionLabel = "Edit",
+                                    leftFocusTarget = activeCategoryFocusRequester,
+                                    onClick = { editingSmbPath = true },
+                                )
+                            }
+                            item {
+                                SettingActionRow(
+                                    title = "Export Database to SMB Share",
+                                    subtitle = "Write $smbBackupPath to //${targetSmb.host}/${targetSmb.shareName}",
+                                    actionLabel = "Export",
+                                    leftFocusTarget = activeCategoryFocusRequester,
+                                    onClick = { viewModel.exportBackupToSmb(targetSmb, smbBackupPath) },
+                                )
+                            }
+                            item {
+                                SettingActionRow(
+                                    title = "Restore Database from SMB Share",
+                                    subtitle = "Load $smbBackupPath from //${targetSmb.host}/${targetSmb.shareName}",
+                                    actionLabel = "Restore",
+                                    leftFocusTarget = activeCategoryFocusRequester,
+                                    isLastRow = true,
+                                    onClick = { confirmSmbRestoreTarget = targetSmb },
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsCategory.ABOUT -> {
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(HarborColors.Surface)
+                                    .padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "Harbor TV Player v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = HarborColors.TextPrimary,
+                                )
+                                Text(
+                                    "Package: ${BuildConfig.APPLICATION_ID}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = HarborColors.Cyan,
+                                )
+                                Text(
+                                    "Hardware MediaCodec SurfaceView pipeline with NextLib FFmpeg audio fallback, SSDP/SOAP UPnP, SMBj 32 MB ring buffer, and Room FTS4.",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = HarborColors.TextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editingTmdbKey) {
+        SettingTextInputDialog(
+            title = "TMDB API Key / Bearer Token",
+            label = "v3 API Key or v4 Read Token",
+            initialValue = settings.tmdbApiKey,
+            onSave = {
+                viewModel.updateTmdbKey(it)
+                editingTmdbKey = false
+            },
+            onDismiss = { editingTmdbKey = false },
+        )
+    }
+
+    if (editingSmbPath) {
+        SettingTextInputDialog(
+            title = "SMB Backup Filename",
+            label = "Relative path inside share",
+            initialValue = smbBackupPath,
+            onSave = {
+                if (it.isNotBlank()) smbBackupPath = it.trim()
+                editingSmbPath = false
+            },
+            onDismiss = { editingSmbPath = false },
+        )
+    }
+
+    if (showTmdbSignIn) {
+        TmdbAccountSignInDialog(
+            viewModel = viewModel,
+            onSignedIn = { showTmdbSignIn = false },
+            onDismiss = { showTmdbSignIn = false },
+        )
+    }
+
+    if (showExcludedDialog) {
+        ExcludedItemsDialog(
+            items = excludedItems,
+            onRestore = { fp -> viewModel.restoreExcludedItem(fp) },
+            onRestoreAll = {
+                viewModel.clearAllExcludedItems()
+                showExcludedDialog = false
+            },
+            onDismiss = { showExcludedDialog = false },
+        )
+    }
+
+    confirmSmbRestoreTarget?.let { targetSmb ->
+        ConfirmActionDialog(
+            title = "Restore Database from SMB?",
+            message = "This will replace your current Harbor library, watch history, and playlists with //${targetSmb.host}/${targetSmb.shareName}/$smbBackupPath.",
+            confirmLabel = "Restore",
+            destructive = true,
+            defaultFocusCancel = true,
+            onConfirm = {
+                viewModel.importBackupFromSmb(targetSmb, smbBackupPath, onBeforeRestore = onBeforeDbRestore)
+            },
+            onDismiss = { confirmSmbRestoreTarget = null },
+        )
+    }
+
+    confirmUriRestoreTarget?.let { targetUri ->
+        ConfirmActionDialog(
+            title = "Restore Database Backup?",
+            message = "This will replace your current Harbor library, watch history, and playlists with the selected backup file.",
+            confirmLabel = "Restore",
+            destructive = true,
+            defaultFocusCancel = true,
+            onConfirm = {
+                viewModel.importBackupFromUri(targetUri, onBeforeRestore = onBeforeDbRestore)
+            },
+            onDismiss = { confirmUriRestoreTarget = null },
+        )
+    }
+}
+
+@Composable
+private fun ExcludedItemsDialog(
+    items: List<com.harbor.tv.data.db.ExcludedLibraryItemEntity>,
+    onRestore: (String) -> Unit,
+    onRestoreAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val firstFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        firstFocus.requestFocusWithRetry()
+    }
+    LaunchedEffect(items.isEmpty()) {
+        if (items.isEmpty()) {
+            closeFocus.requestFocusWithRetry()
+        }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 500.dp, max = 680.dp)
+                .heightIn(max = 460.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(HarborColors.Surface)
+                .padding(22.dp)
+                .focusGroup(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Excluded Library Items (${items.size})", style = MaterialTheme.typography.titleLarge, color = HarborColors.TextPrimary)
+            if (items.isEmpty()) {
+                Text(
+                    "No items are currently excluded.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = HarborColors.TextSecondary,
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                ) {
+                    itemsIndexed(items, key = { _, it -> it.fingerprint }) { idx, entry ->
+                        Surface(
+                            onClick = { onRestore(entry.fingerprint) },
+                            colors = ClickableSurfaceDefaults.colors(
+                                containerColor = HarborColors.Bg,
+                                focusedContainerColor = HarborColors.SurfaceHighlight,
+                            ),
+                            border = ClickableSurfaceDefaults.border(
+                                focusedBorder = Border(BorderStroke(2.dp, HarborColors.Cyan), shape = RoundedCornerShape(8.dp)),
+                            ),
+                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .let { if (idx == 0) it.focusRequester(firstFocus) else it }
+                                .listEdgeProperties(
+                                    index = idx,
+                                    totalCount = items.size,
+                                    blockLeft = true,
+                                    blockRight = true,
+                                    blockDownOnLast = false,
+                                ),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text(entry.displayTitle.ifBlank { entry.relativePath }, style = MaterialTheme.typography.titleMedium, color = HarborColors.TextPrimary)
+                                    if (entry.relativePath.isNotBlank()) {
+                                        Text(entry.relativePath, style = MaterialTheme.typography.labelMedium, color = HarborColors.TextMuted)
+                                    }
+                                }
+                                Text("Restore", style = MaterialTheme.typography.labelMedium, color = HarborColors.Cyan)
+                            }
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (items.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = onRestoreAll,
+                        modifier = Modifier.containFocusEdges(blockLeft = true, blockDown = true),
+                    ) { Text("Restore All") }
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .focusRequester(closeFocus)
+                        .let { if (items.isEmpty()) it.focusRequester(firstFocus) else it }
+                        .containFocusEdges(blockRight = true, blockDown = true),
+                ) { Text("Close") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingSectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelMedium,
+        color = HarborColors.Cyan,
+        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 4.dp),
+    )
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    leftFocusTarget: FocusRequester,
+    isFirstRow: Boolean = false,
+    isLastRow: Boolean = false,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onToggle,
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = HarborColors.Surface,
+            focusedContainerColor = HarborColors.SurfaceHighlight,
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.dp, HarborColors.Cyan), shape = RoundedCornerShape(12.dp)),
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.015f),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(if (focused) 1f else 0f)
+            .focusProperties {
+                left = leftFocusTarget
+                right = FocusRequester.Cancel
+                if (isFirstRow) up = FocusRequester.Cancel
+                if (isLastRow) down = FocusRequester.Cancel
+            }
+            .onFocusChanged { focused = it.isFocused },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = HarborColors.TextPrimary)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = HarborColors.TextSecondary)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = if (checked) "ON" else "OFF",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (checked) HarborColors.Cyan else HarborColors.TextMuted,
+                )
+                Switch(checked = checked, onCheckedChange = null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingStepperRow(
+    title: String,
+    subtitle: String,
+    valueText: String,
+    leftFocusTarget: FocusRequester,
+    swatchColor: Color? = null,
+    isFirstRow: Boolean = false,
+    isLastRow: Boolean = false,
+    onCycle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onCycle,
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = HarborColors.Surface,
+            focusedContainerColor = HarborColors.SurfaceHighlight,
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.dp, HarborColors.Cyan), shape = RoundedCornerShape(12.dp)),
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.015f),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(if (focused) 1f else 0f)
+            .focusProperties {
+                left = leftFocusTarget
+                right = FocusRequester.Cancel
+                if (isFirstRow) up = FocusRequester.Cancel
+                if (isLastRow) down = FocusRequester.Cancel
+            }
+            .onFocusChanged { focused = it.isFocused },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = HarborColors.TextPrimary)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = HarborColors.TextSecondary)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(HarborColors.Bg)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                if (swatchColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(swatchColor),
+                    )
+                }
+                Text(valueText, style = MaterialTheme.typography.titleMedium, color = HarborColors.Cyan)
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = HarborColors.TextSecondary, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingActionRow(
+    title: String,
+    subtitle: String,
+    actionLabel: String,
+    leftFocusTarget: FocusRequester,
+    isFirstRow: Boolean = false,
+    isLastRow: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = HarborColors.Surface,
+            focusedContainerColor = HarborColors.SurfaceHighlight,
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.dp, HarborColors.Cyan), shape = RoundedCornerShape(12.dp)),
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.015f),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(if (focused) 1f else 0f)
+            .focusProperties {
+                left = leftFocusTarget
+                right = FocusRequester.Cancel
+                if (isFirstRow) up = FocusRequester.Cancel
+                if (isLastRow) down = FocusRequester.Cancel
+            }
+            .onFocusChanged { focused = it.isFocused },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = HarborColors.TextPrimary)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = HarborColors.TextSecondary)
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(HarborColors.SurfaceElevated)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(actionLabel, style = MaterialTheme.typography.labelMedium, color = HarborColors.Cyan)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingTextInputDialog(
+    title: String,
+    label: String,
+    initialValue: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var value by remember { mutableStateOf(initialValue) }
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        firstFocus.requestFocusWithRetry()
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 440.dp, max = 600.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(HarborColors.Surface)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = HarborColors.TextPrimary)
+            HarborTextField(
+                value = value,
+                onValueChange = { value = it },
+                label = label,
+                modifier = Modifier.focusRequester(firstFocus),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { onSave(value.trim()) }) { Text("Save") }
+                OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    }
+}
+
+private fun cycleList(options: List<String>, current: String): String {
+    val idx = options.indexOf(current)
+    return if (idx < 0) options.first() else options[(idx + 1) % options.size]
+}
+
+private fun cycleNearestFloat(options: List<Float>, current: Float): Float {
+    val idx = options.indices.minByOrNull { kotlin.math.abs(options[it] - current) } ?: 0
+    return options[(idx + 1) % options.size]
+}
+
+@Composable
+private fun WebConfigPane(
+    firstFocusRequester: FocusRequester,
+    leftFocusTarget: FocusRequester,
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as HarborApplication
+    val scope = rememberCoroutineScope()
+    val server = remember { WebConfigServer(app, scope) }
+    val state by server.state.collectAsState()
+    var restartNonce by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(restartNonce) {
+        if (restartNonce == 0) {
+            delay(250L) // Debounce when D-pad scrolls quickly past Web Config
+        }
+        server.start()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            server.stop()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(HarborColors.Surface)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            text = "Scan from your phone or open the URL below on the same Wi-Fi/LAN to enter TMDB keys, SMB/UPnP sources, or Playlists without typing on the TV remote.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = HarborColors.TextSecondary,
+        )
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state.isRunning && state.url.isNotBlank()) {
+                QrCodeView(
+                    content = state.url,
+                    modifier = Modifier.size(190.dp),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = if (state.isRunning) "SERVER ACTIVE (auto-stops when leaving this screen)" else "Server Stopped / Starting...",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (state.isRunning) HarborColors.Success else HarborColors.TextMuted,
+                )
+                if (state.url.isNotBlank()) {
+                    Text(
+                        text = state.url.substringBefore("?"),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = HarborColors.Cyan,
+                    )
+                    Text(
+                        text = "Session PIN: ${state.pin}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = HarborColors.TextPrimary,
+                    )
+                }
+                state.lastEvent?.let { msg ->
+                    Text(msg, style = MaterialTheme.typography.bodyMedium, color = HarborColors.Success)
+                }
+                state.error?.let { err ->
+                    Text(err, style = MaterialTheme.typography.bodyMedium, color = HarborColors.Danger)
+                }
+                OutlinedButton(
+                    onClick = { restartNonce++ },
+                    modifier = Modifier
+                        .focusRequester(firstFocusRequester)
+                        .focusProperties {
+                            left = leftFocusTarget
+                            right = FocusRequester.Cancel
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                        },
+                ) {
+                    Text("Restart Server & New PIN")
+                }
+            }
+        }
+    }
+}
