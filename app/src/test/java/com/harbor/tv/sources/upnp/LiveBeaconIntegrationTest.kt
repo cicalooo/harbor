@@ -19,7 +19,7 @@ class LiveBeaconIntegrationTest {
             .readTimeout(5, TimeUnit.SECONDS)
             .build()
         val cdClient = ContentDirectoryClient(client)
-        val device = cdClient.probeServer("http://172.16.1.2:8322/")
+        val device = cdClient.probeServer("http://192.0.2.10:8322/")
         assumeTrue("Local Beacon server not reachable; skipping live check", device != null)
 
         assertNotNull(device)

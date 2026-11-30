@@ -265,7 +265,7 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
             val found = suspendRunCatching { app.sourceRepository.scanUpnpServers() }.getOrElse { emptyList() }
             _sourcesUi.value = _sourcesUi.value.copy(isScanningUpnp = false)
             if (found.isEmpty()) {
-                showStatus("No UPnP servers answered SSDP multicast. You can add by URL (e.g. http://172.16.1.2:8322/).")
+                showStatus("No UPnP servers answered SSDP multicast. You can add by URL (e.g. http://192.0.2.10:8322/).")
             } else {
                 showStatus("Found ${found.size} UPnP server(s): ${found.joinToString { it.name }}")
             }

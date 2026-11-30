@@ -429,7 +429,7 @@ class WebConfigServer(
       <h2>Add SMB / NAS Share</h2>
       <label>PIN<input type="text" name="token" value="$safePin" required /></label>
       <label>Display Name<input type="text" name="name" placeholder="NAS Movies" /></label>
-      <label>Host / IP<input type="text" name="host" placeholder="172.16.1.2" required /></label>
+      <label>Host / IP<input type="text" name="host" placeholder="192.0.2.10" required /></label>
       <label>Share Name<input type="text" name="share" placeholder="media" required /></label>
       <label>Username (blank = guest)<input type="text" name="username" /></label>
       <label>Password<input type="password" name="password" /></label>
@@ -440,7 +440,7 @@ class WebConfigServer(
     <form class="card" method="post" action="/upnp">
       <h2>Add UPnP / DLNA Server</h2>
       <label>PIN<input type="text" name="token" value="$safePin" required /></label>
-      <label>Server URL or rootDesc.xml<input type="text" name="url" placeholder="http://172.16.1.2:8322/" required /></label>
+      <label>Server URL or rootDesc.xml<input type="text" name="url" placeholder="http://192.0.2.10:8322/" required /></label>
       <label>MAC Address (optional Wake-on-LAN)<input type="text" name="mac" placeholder="AA:BB:CC:DD:EE:FF" /></label>
       <button type="submit">Connect &amp; Save UPnP</button>
     </form>

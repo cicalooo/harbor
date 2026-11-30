@@ -119,7 +119,7 @@ fun AddUpnpUrlDialog(
     onDismiss: () -> Unit,
     onSubmit: (url: String, mac: String) -> Unit,
 ) {
-    var url by remember { mutableStateOf("http://172.16.1.2:8322/") }
+    var url by remember { mutableStateOf("http://192.0.2.10:8322/") }
     var mac by remember { mutableStateOf("") }
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -139,7 +139,7 @@ fun AddUpnpUrlDialog(
                 value = url,
                 onValueChange = { url = it },
                 label = "Server URL or rootDesc.xml",
-                placeholder = "http://172.16.1.2:8322/",
+                placeholder = "http://192.0.2.10:8322/",
                 modifier = Modifier.focusRequester(firstFocus),
             )
             HarborTextField(
@@ -203,7 +203,7 @@ fun AddSmbShareDialog(
                 value = host,
                 onValueChange = { host = it },
                 label = "Host / IP",
-                placeholder = "172.16.1.2",
+                placeholder = "192.0.2.10",
             )
             HarborTextField(
                 value = share,
