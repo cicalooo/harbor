@@ -34,6 +34,22 @@
   - **Home**, **Movies** (sanitized FTS4 + LIKE title search across scraped/custom titles, full genre/year filters, 4 view modes, 4 sort orders), **TV Shows** (series grid + per-season tabs), **Playlists**, and atomic `VACUUM INTO` SQLite `.db` backup & validated rollback-safe restore to USB/SAF or SMB (with live UI refresh).
 
 ---
+## Screenshots
+
+| Home | Movies library |
+|---|---|
+| ![Home: full-width hero spotlight banner with status eyebrow, format badges and playback actions above a recently-added backdrop strip](docs/screenshots/1.png) | ![Movies library: header with search, sort, view-mode and scrape controls, genre filter chips, and 2:3 poster cards with format badges and watched indicators](docs/screenshots/2.png) |
+| Hero spotlight with Play Now / Details actions and a 16:9 recently-added strip; icon rail on the left. | Poster grid with genre/year filters; title and year under each card. |
+
+| Season view | Files & Sources |
+|---|---|
+| ![Season view: back-navigation pill and season selector, view-mode toggle, and 16:9 cards with resolution badges, runtime overlays and year/codec lines](docs/screenshots/3.png) | ![Files and Sources: grouped sources rail beside a folder explorer with content-type badges, item counts, and header actions](docs/screenshots/4.png) |
+| Wide-grid cards with resolution and runtime overlays; focus ring on the selected card. | Two-pane browser: UPnP/SMB/USB source groups plus Add/Manage; explorer with Mark/Scrape actions and view switcher. |
+
+| Web Config |
+|---|
+| ![Web Config: settings category list with a detail pane showing a scannable QR code, LAN URL, session PIN and server status](docs/screenshots/5.png) |
+| Phone-friendly setup via QR/URL/PIN (secrets redacted here); server auto-stops on leaving the screen. |
 
 ## Tech Stack
 
