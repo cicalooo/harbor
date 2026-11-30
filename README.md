@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo.png" height="256" alt="Harbor">
+  <img src="harbor-logo.png" height="256" alt="Harbor">
 </p>
 
 # Harbor
