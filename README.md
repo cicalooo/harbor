@@ -78,4 +78,4 @@ adb -s <TV_IP>:5555 shell am start -n com.harbor.tv/.MainActivity
 
 Copyright (C) 2026 Harbor contributors.
 
-Harbor is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3. See [LICENSE](LICENSE) for the full text.
+Harbor is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3. See [LICENSE](LICENSE) for the full text. Third-party components, data services, and bundled assets are attributed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
