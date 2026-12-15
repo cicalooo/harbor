@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.update
         TrackRuleOverrideEntity::class,
         ExcludedLibraryItemEntity::class,
     ],
-    version = 5,
+    version = HarborDatabase.SCHEMA_VERSION,
     exportSchema = true,
 )
 abstract class HarborDatabase : RoomDatabase() {
@@ -41,6 +41,7 @@ abstract class HarborDatabase : RoomDatabase() {
 
     companion object {
         const val DB_NAME = "harbor.db"
+        const val SCHEMA_VERSION = 6
 
         @Volatile
         private var instance: HarborDatabase? = null
@@ -140,14 +141,23 @@ abstract class HarborDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `media_items` ADD COLUMN `scrapeAttemptEpoch` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        internal val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+
         private fun buildDatabase(appContext: Context): HarborDatabase {
             return Room.databaseBuilder(
                 appContext,
                 HarborDatabase::class.java,
                 DB_NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
-                .fallbackToDestructiveMigration(dropAllTables = true)
+                .addMigrations(*ALL_MIGRATIONS)
+                // Only an app downgrade may wipe data; a missing upgrade migration must fail loudly in testing.
+                .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
         }
     }

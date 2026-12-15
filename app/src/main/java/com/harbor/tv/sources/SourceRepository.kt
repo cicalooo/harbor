@@ -287,10 +287,7 @@ class SourceRepository(
         val res = smbClientManager.deleteFile(source, item.relativePath)
         if (res.isFailure) return res
         inTransaction {
-            itemDao.deleteByFingerprint(item.fingerprint)
-            metadataDao.deleteByFingerprint(item.fingerprint)
-            playbackStateDao.deleteByFingerprint(item.fingerprint)
-            playlistDao.removeEntriesByFingerprint(item.fingerprint)
+            deleteItemRecords(listOf(item.fingerprint))
             excludedDao.deleteByFingerprint(item.fingerprint)
         }
         return Result.success(Unit)
@@ -302,17 +299,9 @@ class SourceRepository(
         if (res.isFailure) return res
 
         inTransaction {
-            val affectedItems = itemDao.getBySourceAndPathPrefix(source.id, normOld)
-            val fps = affectedItems.map { it.fingerprint }
-            if (fps.isNotEmpty()) {
-                fps.chunked(500).forEach { chunk ->
-                    itemDao.deleteByFingerprints(chunk)
-                    metadataDao.deleteByFingerprints(chunk)
-                    playbackStateDao.deleteByFingerprints(chunk)
-                    playlistDao.removeEntriesByFingerprints(chunk)
-                }
-                fps.forEach { excludedDao.deleteByFingerprint(it) }
-            }
+            val fps = itemDao.getBySourceAndPathPrefix(source.id, normOld).map { it.fingerprint }
+            deleteItemRecords(fps)
+            fps.forEach { excludedDao.deleteByFingerprint(it) }
             folderDao.getBySource(source.id).forEach { lf ->
                 val normFolderId = lf.folderId.replace('\\', '/').trim('/')
                 if (normFolderId == normOld || normFolderId.startsWith("$normOld/")) {
@@ -321,6 +310,29 @@ class SourceRepository(
             }
         }
         return Result.success(Unit)
+    }
+
+    /** Removes item rows plus their metadata, playback state and playlist entries. Call inside a transaction. */
+    private suspend fun deleteItemRecords(fingerprints: List<String>) {
+        fingerprints.chunked(500).forEach { chunk ->
+            itemDao.deleteByFingerprints(chunk)
+            metadataDao.deleteByFingerprints(chunk)
+            playbackStateDao.deleteByFingerprints(chunk)
+            playlistDao.removeEntriesByFingerprints(chunk)
+        }
+    }
+
+    /**
+     * A successful folder listing is authoritative for its direct children: rows under a listed folder
+     * that the scan did not see were deleted, moved or replaced on the share. Failed listings throw
+     * before we get here, so an unreachable source never triggers deletes.
+     */
+    private suspend fun pruneMissing(sourceId: String, listedFolders: List<String>, seen: List<MediaItemEntity>) {
+        val seenFps = seen.mapTo(HashSet()) { it.fingerprint }
+        val gone = listedFolders.distinct()
+            .flatMap { itemDao.getFingerprintsBySourceAndParent(sourceId, it) }
+            .filterNot { it in seenFps }
+        if (gone.isNotEmpty()) inTransaction { deleteItemRecords(gone) }
     }
 
     private suspend fun migrateItemRecord(
@@ -413,6 +425,15 @@ class SourceRepository(
         return entity
     }
 
+    private fun resolveFolderId(source: MediaSourceEntity, folderIdOrPath: String): String =
+        folderIdOrPath.ifBlank {
+            when (source.type) {
+                SourceType.UPNP -> "0"
+                SourceType.SMB -> source.rootPath
+                else -> source.treeUri.ifBlank { source.baseUrl }
+            }
+        }
+
     suspend fun browseFolder(
         source: MediaSourceEntity,
         folderIdOrPath: String,
@@ -421,10 +442,11 @@ class SourceRepository(
         seasonHint: Int? = null,
         persistToLibrary: Boolean = false,
     ): List<BrowseNode> {
+        val folderId = resolveFolderId(source, folderIdOrPath)
         return when (source.type) {
             SourceType.UPNP -> browseUpnpFolder(
                 source = source,
-                objectId = folderIdOrPath.ifBlank { "0" },
+                objectId = folderId,
                 forceMediaType = forceMediaType,
                 showTitleHint = showTitleHint,
                 seasonHint = seasonHint,
@@ -432,7 +454,7 @@ class SourceRepository(
             )
             SourceType.SMB -> browseSmbFolder(
                 source = source,
-                relativeDir = folderIdOrPath.ifBlank { source.rootPath },
+                relativeDir = folderId,
                 forceMediaType = forceMediaType,
                 showTitleHint = showTitleHint,
                 seasonHint = seasonHint,
@@ -440,7 +462,7 @@ class SourceRepository(
             )
             SourceType.USB -> browseUsbFolder(
                 source = source,
-                pathOrUri = folderIdOrPath.ifBlank { source.treeUri.ifBlank { source.baseUrl } },
+                pathOrUri = folderId,
                 forceMediaType = forceMediaType,
                 showTitleHint = showTitleHint,
                 seasonHint = seasonHint,
@@ -481,6 +503,7 @@ class SourceRepository(
         }
 
         val collected = mutableListOf<MediaItemEntity>()
+        val listedFolders = mutableListOf<String>()
         suspend fun walk(
             path: String,
             folderName: String,
@@ -502,6 +525,7 @@ class SourceRepository(
                 seasonHint = currentSeasonHint,
                 persistToLibrary = true,
             )
+            listedFolders += resolveFolderId(source, path)
             for (node in nodes) {
                 when (node) {
                     is BrowseNode.VideoFile -> collected += node.item.item
@@ -539,6 +563,7 @@ class SourceRepository(
             currentShowHint = null,
             currentSeasonHint = null,
         )
+        pruneMissing(source.id, listedFolders, collected)
         return collected
     }
 
@@ -552,9 +577,11 @@ class SourceRepository(
             return indexLibraryFolder(marked)
         }
         val collected = mutableListOf<MediaItemEntity>()
+        val listedFolders = mutableListOf<String>()
         suspend fun walk(path: String, depth: Int) {
             if (depth > maxDepth) return
             val nodes = browseFolder(source, path, persistToLibrary = true)
+            listedFolders += resolveFolderId(source, path)
             for (node in nodes) {
                 when (node) {
                     is BrowseNode.VideoFile -> collected += node.item.item
@@ -563,6 +590,7 @@ class SourceRepository(
             }
         }
         walk(folderIdOrPath, 0)
+        pruneMissing(source.id, listedFolders, collected)
         return collected
     }
 
@@ -583,18 +611,17 @@ class SourceRepository(
                     (entity.sourceId to MediaFingerprint.normalizePath(entity.relativePath)) in excludedPaths
             }
             if (filtered.isNotEmpty()) {
-                // Preserve existing dateAddedEpoch so re-scanning a folder doesn't reset Recently Added order
-                val existingEpochs = HashMap<String, Long>(filtered.size)
+                // Keep dateAddedEpoch (Recently Added order) and scrapeAttemptEpoch across rescans
+                val existingRows = HashMap<String, MediaItemEntity>(filtered.size)
                 filtered.map { it.fingerprint }.chunked(500).forEach { chunk ->
-                    @Suppress("USELESS_CAST")
-                    val existing = (itemDao.getByFingerprints(chunk) as List<MediaItemEntity>?) ?: emptyList()
-                    for (row in existing) {
-                        existingEpochs[row.fingerprint] = row.dateAddedEpoch
-                    }
+                    itemDao.getByFingerprints(chunk).associateByTo(existingRows) { it.fingerprint }
                 }
                 val toUpsert = filtered.map { entity ->
-                    val oldEpoch = existingEpochs[entity.fingerprint]
-                    if (oldEpoch != null && oldEpoch > 0L) entity.copy(dateAddedEpoch = oldEpoch) else entity
+                    val old = existingRows[entity.fingerprint] ?: return@map entity
+                    entity.copy(
+                        dateAddedEpoch = old.dateAddedEpoch.takeIf { it > 0L } ?: entity.dateAddedEpoch,
+                        scrapeAttemptEpoch = old.scrapeAttemptEpoch,
+                    )
                 }
                 itemDao.upsertAll(toUpsert)
                 toUpsert
@@ -607,43 +634,20 @@ class SourceRepository(
 
         if (activeEntities.isEmpty()) return emptyList()
 
-        // Batch-load metadata & playback states (chunked by 500 to stay below SQLite variable limit).
-        // Fall back to per-item getByFingerprint if a dynamic-proxy unit test returns null for batch methods.
-        val fps = activeEntities.map { it.fingerprint }
-        val metaMap = HashMap<String, MetadataEntity>(fps.size)
-        val playMap = HashMap<String, PlaybackStateEntity>(fps.size)
-        var batchMetaSupported = true
-        var batchPlaySupported = true
-
-        fps.chunked(500).forEach { chunk ->
-            if (batchMetaSupported) {
-                @Suppress("USELESS_CAST")
-                val batch = metadataDao.getByFingerprints(chunk) as List<MetadataEntity>?
-                if (batch == null) {
-                    batchMetaSupported = false
-                } else {
-                    for (m in batch) metaMap[m.fingerprint] = m
-                }
-            }
-            if (batchPlaySupported) {
-                @Suppress("USELESS_CAST")
-                val batch = playbackStateDao.getByFingerprints(chunk) as List<PlaybackStateEntity>?
-                if (batch == null) {
-                    batchPlaySupported = false
-                } else {
-                    for (p in batch) playMap[p.fingerprint] = p
-                }
-            }
+        // Batch-load metadata & playback states (chunked by 500 to stay below SQLite variable limit)
+        val metaMap = HashMap<String, MetadataEntity>(activeEntities.size)
+        val playMap = HashMap<String, PlaybackStateEntity>(activeEntities.size)
+        activeEntities.map { it.fingerprint }.chunked(500).forEach { chunk ->
+            metadataDao.getByFingerprints(chunk).associateByTo(metaMap) { it.fingerprint }
+            playbackStateDao.getByFingerprints(chunk).associateByTo(playMap) { it.fingerprint }
         }
 
         return activeEntities.map { entity ->
-            val meta = if (batchMetaSupported) metaMap[entity.fingerprint] else metadataDao.getByFingerprint(entity.fingerprint)
-            val play = if (batchPlaySupported) playMap[entity.fingerprint] else playbackStateDao.getByFingerprint(entity.fingerprint)
             BrowseNode.VideoFile(
                 MediaItemWithDetails(
                     item = entity,
-                    metadata = meta,
-                    playbackState = play,
+                    metadata = metaMap[entity.fingerprint],
+                    playbackState = playMap[entity.fingerprint],
                 ),
             )
         }
@@ -683,60 +687,54 @@ class SourceRepository(
         return folders + videos
     }
 
+    private class SidecarCandidate(val name: String, val url: String, val isDirectory: Boolean, val listTarget: String)
+
     suspend fun discoverSidecarsForItem(item: MediaItemEntity): List<SubtitleResource> = suspendRunCatching {
         val source = sourceDao.getById(item.sourceId) ?: return@suspendRunCatching emptyList()
         val videoName = item.relativePath.substringAfterLast('/').ifBlank { "${item.title}.mkv" }
         when (source.type) {
-            SourceType.SMB -> {
-                val entries = smbClientManager.listDirectory(source, item.parentId).getOrThrow()
-                val siblingFiles = entries.filter { !it.isDirectory }
-                    .map { it.name to SmbClientManager.buildSmbUri(source.id, it.relativePath) }
-                val videoCount = entries.count { !it.isDirectory && UsbStorageBrowser.isVideoFile(it.name) }
-                val direct = UsbStorageBrowser.matchingSidecarSubtitles(videoName, siblingFiles)
-                val subsDir = entries.firstOrNull {
-                    it.isDirectory && (it.name.equals("Subs", ignoreCase = true) || it.name.equals("Subtitles", ignoreCase = true))
+            SourceType.SMB -> findSidecars(videoName, item.parentId) { dir ->
+                smbClientManager.listDirectory(source, dir).getOrThrow().map {
+                    SidecarCandidate(it.name, SmbClientManager.buildSmbUri(source.id, it.relativePath), it.isDirectory, it.relativePath)
                 }
-                val fromSubDir = if (subsDir != null) {
-                    val subEntries = smbClientManager.listDirectory(source, subsDir.relativePath).getOrDefault(emptyList())
-                    val subFiles = subEntries.filter { !it.isDirectory }
-                        .map { it.name to SmbClientManager.buildSmbUri(source.id, it.relativePath) }
-                    UsbStorageBrowser.matchingSidecarSubtitles(
-                        videoName = videoName,
-                        siblingFiles = subFiles,
-                        matchAllInSubfolder = videoCount <= 1,
-                    )
-                } else {
-                    emptyList()
-                }
-                (direct + fromSubDir).distinctBy { it.url }
             }
             SourceType.USB -> {
                 val dir = item.parentId.ifBlank { source.treeUri.ifBlank { source.baseUrl } }
                 val rootPrefix = if (dir.startsWith("content://")) "" else source.baseUrl
-                val entries = usbBrowser.listDirectory(dir, rootPrefix = rootPrefix)
-                val siblingFiles = entries.filter { !it.isDirectory }.map { it.name to it.uriString }
-                val videoCount = entries.count { !it.isDirectory && UsbStorageBrowser.isVideoFile(it.name) }
-                val direct = UsbStorageBrowser.matchingSidecarSubtitles(videoName, siblingFiles)
-                val subsDir = entries.firstOrNull {
-                    it.isDirectory && (it.name.equals("Subs", ignoreCase = true) || it.name.equals("Subtitles", ignoreCase = true))
+                findSidecars(videoName, dir) { target ->
+                    usbBrowser.listDirectory(target, rootPrefix = rootPrefix).map {
+                        SidecarCandidate(
+                            it.name,
+                            it.uriString,
+                            it.isDirectory,
+                            it.localPath ?: UsbStorageBrowser.resolveLocalPath(it.uriString),
+                        )
+                    }
                 }
-                val fromSubDir = if (subsDir != null) {
-                    val subDirTarget = subsDir.localPath ?: UsbStorageBrowser.resolveLocalPath(subsDir.uriString)
-                    val subEntries = usbBrowser.listDirectory(subDirTarget, rootPrefix = rootPrefix)
-                    val subFiles = subEntries.filter { !it.isDirectory }.map { it.name to it.uriString }
-                    UsbStorageBrowser.matchingSidecarSubtitles(
-                        videoName = videoName,
-                        siblingFiles = subFiles,
-                        matchAllInSubfolder = videoCount <= 1,
-                    )
-                } else {
-                    emptyList()
-                }
-                (direct + fromSubDir).distinctBy { it.url }
             }
             else -> emptyList()
         }
     }.getOrDefault(emptyList())
+
+    private suspend fun findSidecars(
+        videoName: String,
+        dir: String,
+        list: suspend (String) -> List<SidecarCandidate>,
+    ): List<SubtitleResource> {
+        val entries = list(dir)
+        val files = entries.filter { !it.isDirectory }
+        val direct = UsbStorageBrowser.matchingSidecarSubtitles(videoName, files.map { it.name to it.url })
+        val subsDir = entries.firstOrNull {
+            it.isDirectory && (it.name.equals("Subs", ignoreCase = true) || it.name.equals("Subtitles", ignoreCase = true))
+        } ?: return direct
+        val subFiles = suspendRunCatching { list(subsDir.listTarget) }.getOrDefault(emptyList()).filter { !it.isDirectory }
+        val fromSubDir = UsbStorageBrowser.matchingSidecarSubtitles(
+            videoName = videoName,
+            siblingFiles = subFiles.map { it.name to it.url },
+            matchAllInSubfolder = files.count { UsbStorageBrowser.isVideoFile(it.name) } <= 1,
+        )
+        return (direct + fromSubDir).distinctBy { it.url }
+    }
 
     private suspend fun browseSmbFolder(
         source: MediaSourceEntity,
@@ -950,7 +948,7 @@ class SourceRepository(
         }
         return if (mediaType == MediaKind.EPISODE) {
             val looksGenericEpisodeOnly = parsed.title.isBlank() ||
-                parsed.title.matches(Regex("""(?i)^(S\d{1,2}\s*E\d+.*|\d{1,2}x\d+.*|episode\s*\d+.*|part\s*\d+.*)$""")) ||
+                parsed.title.matches(genericEpisodeTitleRegex) ||
                 parsed.title.none { it.isLetter() }
             val chosenShowTitle = when {
                 !parsed.isEpisode && cleanHint != null -> cleanHint
@@ -959,8 +957,8 @@ class SourceRepository(
                 cleanHint != null -> cleanHint
                 else -> rawName.substringBeforeLast('.')
             }
-            val showKey = chosenShowTitle.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-            val fallbackEp = Regex("""(?:^|\D)(\d{1,3})(?:\D|$)""").find(rawName.substringBeforeLast('.'))?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val showKey = FilenameParser.showKeyOf(chosenShowTitle)
+            val fallbackEp = fallbackEpisodeRegex.find(rawName.substringBeforeLast('.'))?.groupValues?.getOrNull(1)?.toIntOrNull()
             ResolvedClassification(
                 mediaType = MediaKind.EPISODE,
                 parsedTitle = chosenShowTitle,
@@ -986,7 +984,7 @@ class SourceRepository(
     }
 
     private fun extractSeasonFolderNumber(folderName: String): Int? {
-        val match = Regex("""(?i)^(?:season|series|s)[\s._-]*(\d{1,2})$""").find(folderName.trim())
+        val match = seasonFolderRegex.find(folderName.trim())
         return match?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
 
@@ -1007,5 +1005,11 @@ class SourceRepository(
             controlUrl = controlUrl,
             lastSeenEpoch = now,
         )
+    }
+
+    private companion object {
+        val genericEpisodeTitleRegex = Regex("""(?i)^(S\d{1,2}\s*E\d+.*|\d{1,2}x\d+.*|episode\s*\d+.*|part\s*\d+.*)$""")
+        val fallbackEpisodeRegex = Regex("""(?:^|\D)(\d{1,3})(?:\D|$)""")
+        val seasonFolderRegex = Regex("""(?i)^(?:season|series|s)[\s._-]*(\d{1,2})$""")
     }
 }

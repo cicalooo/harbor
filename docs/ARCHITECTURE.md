@@ -23,7 +23,7 @@ app/src/main/java/com/harbor/tv/
 │       └── SettingsRepository.kt # DataStore Preferences (IOException-safe), RatingDisplayMode & AppSettings
 ├── metadata/
 │   ├── FilenameParser.kt         # Release title, plausible year, SxxExx, codec, resolution, HDR parser
-│   └── TmdbScraper.kt            # Ktor TMDB v3/v4 client, bounded showCache, 429 retry, QR auth & ratings
+│   └── TmdbScraper.kt            # OkHttp TMDB v3/v4 client, bounded showCache, 429 retry, QR auth & ratings
 ├── player/
 │   ├── AdditiveSeekController.kt # Monotonic-clock Kodi-style escalating step seek state machine
 │   ├── AudioDelayProcessor.kt    # Thread-safe 16/24/32-bit & float PCM audio sink delay AudioProcessor
@@ -90,7 +90,7 @@ app/src/main/java/com/harbor/tv/
 - **`okHttpClient` (`by lazy`)**: Shared `OkHttpClient` (`8s` connect timeout, `25s` read timeout) used for UPnP SOAP calls, TMDB requests, Media3 HTTP streaming, and Coil image fetching.
 - **`database`**: `HarborDatabase.getInstance(this)` singleton exposing `HarborDatabase.dbEpoch: StateFlow<Long>` so all Room-backed flows rebind automatically after a database restore.
 - **`sourceRepository` (`by lazy`)**: Singleton repository backed by a dynamic `databaseProvider = { database }` lambda so DAOs never hold stale references across `DatabaseBackupManager` restores.
-- **`tmdbScraper` (`by lazy`)**: Keeps a single Ktor `HttpClient(OkHttp)` (reusing `okHttpClient`), dynamic `metadataDaoProvider = { database.metadataDao() }`, and a bounded thread-safe `showCache` alive across scraping sessions so multi-episode TV scrapes reuse `/tv/{id}` show details instead of re-querying TMDB per episode.
+- **`tmdbScraper` (`by lazy`)**: Calls TMDB through the shared `okHttpClient`, dynamic `metadataDaoProvider = { database.metadataDao() }`, and a bounded thread-safe `showCache` alive across scraping sessions so multi-episode TV scrapes reuse `/tv/{id}` show details instead of re-querying TMDB per episode.
 - **Coil 3 `ImageLoader`**: Registers `VideoThumbnailFetcher.ThumbKeyer` + `VideoThumbnailFetcher.Factory` alongside `OkHttpNetworkFetcherFactory`, with a `25%` memory cache and a `512 MB` disk cache at `<cacheDir>/image_cache`. `VideoThumbnailFetcher` throttles extraction with `Semaphore(permits = 2)`, rethrows `CancellationException` on fast-scroll cancellation without blacklisting items, reuses `SmbClientManager.sharedClient` (closing `Session` cleanly), decodes `file://` URIs via `UsbStorageBrowser.resolveLocalPath`, and caches decoded JPEGs under `<cacheDir>/video_thumbs/`.
 
 ---

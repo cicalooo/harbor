@@ -74,7 +74,7 @@ class HarborApplication : Application(), SingletonImageLoader.Factory {
     val tmdbScraper: TmdbScraper by lazy {
         TmdbScraper(
             metadataDaoProvider = { database.metadataDao() },
-            okHttpClient = okHttpClient,
+            http = okHttpClient,
         )
     }
 

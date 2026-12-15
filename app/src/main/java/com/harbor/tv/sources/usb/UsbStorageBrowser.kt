@@ -9,6 +9,7 @@ import com.harbor.tv.sources.upnp.SubtitleResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 data class UsbVolumeInfo(
     val id: String,
@@ -97,7 +98,8 @@ class UsbStorageBrowser(private val context: Context) {
         }
 
     private fun listFileDirectory(dir: File, rootPrefix: String): List<UsbFileEntry> {
-        val children = dir.listFiles() ?: return emptyList()
+        // Throw (not empty) for an unplugged drive, so rescans never prune its library rows
+        val children = dir.listFiles() ?: throw IOException("Cannot read folder ${dir.path}")
         return children
             .filter { !it.name.startsWith(".") }
             .map { file ->
@@ -117,7 +119,8 @@ class UsbStorageBrowser(private val context: Context) {
     private fun listSafDirectory(uri: Uri, prefix: String): List<UsbFileEntry> {
         val doc = DocumentFile.fromTreeUri(context, uri)
             ?: DocumentFile.fromSingleUri(context, uri)
-            ?: return emptyList()
+            ?: throw IOException("Cannot open folder $uri")
+        if (!doc.exists() || !doc.canRead()) throw IOException("Cannot read folder $uri")
         return doc.listFiles()
             .filter { !it.name.isNullOrBlank() && !it.name!!.startsWith(".") }
             .map { child ->

@@ -826,7 +826,7 @@ fun SettingsScreen(
                         item {
                             SettingActionRow(
                                 title = "Export Database to USB / Local",
-                                subtitle = "Save watch history, scraped metadata, and playlists to a .db file",
+                                subtitle = "Save watch history, metadata, playlists and sources to a .db file. The file includes SMB share passwords: keep it private.",
                                 actionLabel = "Export",
                                 leftFocusTarget = activeCategoryFocusRequester,
                                 onClick = { exportDbLauncher.launch(DatabaseBackupManager.defaultBackupFilename()) },
@@ -868,7 +868,7 @@ fun SettingsScreen(
                             item {
                                 SettingActionRow(
                                     title = "Export Database to SMB Share",
-                                    subtitle = "Write $smbBackupPath to //${targetSmb.host}/${targetSmb.shareName}",
+                                    subtitle = "Write $smbBackupPath to //${targetSmb.host}/${targetSmb.shareName} (includes SMB passwords: keep the share private)",
                                     actionLabel = "Export",
                                     leftFocusTarget = activeCategoryFocusRequester,
                                     onClick = { viewModel.exportBackupToSmb(targetSmb, smbBackupPath) },
@@ -1347,8 +1347,7 @@ private fun WebConfigPane(
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as HarborApplication
-    val scope = rememberCoroutineScope()
-    val server = remember { WebConfigServer(app, scope) }
+    val server = remember { WebConfigServer(app) }
     val state by server.state.collectAsState()
     var restartNonce by remember { mutableIntStateOf(0) }
 

@@ -51,7 +51,6 @@ data class WebConfigState(
  */
 class WebConfigServer(
     private val app: HarborApplication,
-    @Suppress("UNUSED_PARAMETER") scope: CoroutineScope,
 ) {
     private val _state = MutableStateFlow(WebConfigState())
     val state: StateFlow<WebConfigState> = _state.asStateFlow()
@@ -385,7 +384,7 @@ class WebConfigServer(
                 val cls = if (isError) "banner err" else "banner ok"
                 """<div class="$cls">${escapeHtml(msg)}</div>"""
             }.orEmpty()
-            val tmdbStatus = if (tmdbConfigured) "Configured (key stored securely on TV)" else "Not configured"
+            val tmdbStatus = if (tmdbConfigured) "Configured (key stored on the TV)" else "Not configured"
 
             return """
 <!DOCTYPE html>

@@ -92,11 +92,12 @@ If you switch to a dedicated production release keystore:
 
 ## 5. Test Suite Overview
 
-Unit tests live under `app/src/test/java/com/harbor/tv/` (24 suites, 77 unit tests):
+Unit tests live under `app/src/test/java/com/harbor/tv/` (27 suites, 82 unit tests):
 
 | Test Class | Coverage |
 |---|---|
 | `data/db/FtsQuerySanitizerTest.kt` | FTS4 punctuation/operator sanitization and SQL `LIKE` wildcard escaping |
+| `data/db/HarborMigrationTest.kt` | Replays every Room migration from each exported schema (v1–v5) on desktop SQLite and checks the result matches the current schema exactly |
 | `data/fingerprint/MediaFingerprintTest.kt` | Deterministic SHA-256 fingerprints across UPnP/SMB/USB titles and paths, preserving `.1x01`/`.2024` non-extension suffixes |
 | `data/settings/SubtitleColorPresetTest.kt` | SDR and HDR-safe subtitle color presets and defaults (`SubtitleColorPreset.YELLOW`) |
 | `metadata/FilenameParserTest.kt` | 4K DV movies, Beacon `Dark Matter` / `MobLand` episodes, multi-episode patterns, joined `1080pWEBRip` tokens, numeric episode titles, future title years (`2049`) |
@@ -112,10 +113,12 @@ Unit tests live under `app/src/test/java/com/harbor/tv/` (24 suites, 77 unit tes
 | `sources/SourceRepositoryBrowseTest.kt` | Confirms casual folder browsing (`persistToLibrary = false`) does not insert unscraped items into `media_items` while keeping `USB` URI handling safe |
 | `sources/WakeOnLanClientTest.kt` | MAC address normalization (`:`, `-`, `.`, raw hex) and 102-byte magic packet payload construction |
 | `sources/smb/SmbPathUtilsTest.kt` | SMB filename validation (`validateSmbEntryName`), slash-safe URI build/parse round-trips, sibling relative path construction, and folder prefix path rewriting |
+| `sources/upnp/ContentDirectoryPagingTest.kt` | UPnP `browseAll` keeps paging past a page that holds only photos/music, so later videos are not lost |
 | `sources/upnp/UpnpXmlParserTest.kt` | DIDL-Lite container/video XML parsing, thumbnails, and subtitle `<res>` elements |
 | `sources/upnp/LiveBeaconIntegrationTest.kt` | Probes `http://192.0.2.10:8322/`, browses root + first container, and checks HTTP `Range: bytes=0-1023` streaming (`200`/`206`). Automatically skipped via `assumeTrue` when Beacon is unreachable. |
 | `sources/usb/UsbStorageBrowserSidecarTest.kt` | Video extension filtering, percent-encoded `file://` path resolution, and sibling/subfolder/hyphenated BCP-47 sidecar subtitle matching (`.en-sdh.srt`, `.pt-br.srt`) on USB & SAF paths |
 | `ui/NavigationPolicyTest.kt` | Root `resolveRootShortBack` / `resolveRootHoldBack` rules across `Home`, non-Home content, rail focus, exit hint, and PiP expansion |
+| `ui/HomeRecentTest.kt` | Home "Recently Added" mixes movies with one card per series (never single episodes), newest first; `1x03`-style episode tags |
 | `ui/SourcesFocusMemoryTest.kt` | Subfolder parent→child focus restoration key lookup and `pendingRestoreNodeId` precedence |
 | `ui/components/FileBrowserHelpersTest.kt` | `FileBrowserViewMode` parsing (`FILE_LIST` / `FILE_DETAILS` / `FILE_TILES` + legacy `ViewMode` fallback) and file size formatting |
 | `ui/components/FocusNavigationTest.kt` | Fixed-column `computeGridEdgeFlags` edge clamping and `DialogSelectKeyGate` long-press release guard |

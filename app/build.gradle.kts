@@ -76,6 +76,14 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// A release signed with any key but harbor.keystore cannot update installed copies (users would have to uninstall and lose their library).
+tasks.matching { it.name == "packageRelease" || it.name == "signReleaseBundle" }.configureEach {
+    val releaseKeystore = rootProject.file("harbor.keystore") // local val: the configuration cache cannot store script references
+    doFirst {
+        check(releaseKeystore.exists()) { "harbor.keystore is missing; refusing to sign a release with another key." }
+    }
+}
+
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
@@ -92,12 +100,10 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.androidx.tv.material)
-    implementation(libs.androidx.tv.foundation)
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.documentfile)
 
@@ -116,10 +122,6 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.okhttp)
-    implementation(libs.ktor.client.core)
-    implementation(libs.ktor.client.okhttp)
-    implementation(libs.ktor.client.content.negotiation)
-    implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)
 
@@ -131,5 +133,5 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.androidx.room.testing)
+    testImplementation(libs.sqlite.jdbc)
 }

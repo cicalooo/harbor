@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -51,15 +52,18 @@ import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.harbor.tv.data.db.MediaItemWithDetails
+import com.harbor.tv.data.db.ShowSummary
 import com.harbor.tv.data.settings.HomeHeroStyle
 import com.harbor.tv.data.settings.HomeRowCardStyle
 import com.harbor.tv.data.settings.RatingDisplayMode
 import com.harbor.tv.ui.HarborViewModel
+import com.harbor.tv.ui.HomeRecentEntry
 import com.harbor.tv.ui.PlaybackRequest
 import com.harbor.tv.ui.components.HdrAndCodecBadges
 import com.harbor.tv.ui.components.LibraryActionHost
 import com.harbor.tv.ui.components.PosterArtwork
 import com.harbor.tv.ui.components.RatingBadgePill
+import com.harbor.tv.ui.components.TechBadge
 import com.harbor.tv.ui.components.containFocusEdges
 import com.harbor.tv.ui.components.formatDuration
 import com.harbor.tv.ui.components.rememberLibraryActionState
@@ -72,6 +76,7 @@ fun HomeScreen(
     onPlay: (PlaybackRequest) -> Unit,
     onNavigateSources: () -> Unit,
     onNavigateSettings: () -> Unit = {},
+    onNavigateTvShows: () -> Unit = {},
     onAddToPlaylistRequest: (MediaItemWithDetails) -> Unit,
     primaryFocusRequester: FocusRequester = remember { FocusRequester() },
 ) {
@@ -86,7 +91,15 @@ fun HomeScreen(
     val hasAnyMedia = resumeItem != null || continueWatching.isNotEmpty() || recentlyAdded.isNotEmpty()
     val rowWide = settings.homeRowCardStyle == HomeRowCardStyle.WIDE
 
-    val hero = if (hasAnyMedia) (resumeItem ?: recentlyAdded.firstOrNull()) else null
+    val recentMovies = remember(recentlyAdded) {
+        recentlyAdded.filterIsInstance<HomeRecentEntry.Movie>().map { it.item }
+    }
+    val openSeries = { show: ShowSummary ->
+        viewModel.requestOpenShow(show.showKey)
+        onNavigateTvShows()
+    }
+    // Episodes never become the hero: their stills spoil
+    val hero = if (hasAnyMedia) (resumeItem ?: recentMovies.firstOrNull()) else null
     val showHero = hero != null && settings.homeHeroStyle != HomeHeroStyle.HIDDEN
     val showContinue = hasAnyMedia && settings.homeShowContinueWatching && continueWatching.isNotEmpty()
     val showRecent = hasAnyMedia && settings.homeShowRecentlyAdded && recentlyAdded.isNotEmpty()
@@ -116,10 +129,10 @@ fun HomeScreen(
                         primaryFocusRequester = primaryFocusRequester,
                         onPlay = {
                             scope.launch {
-                                onPlay(viewModel.buildContextualPlaybackRequest(hero, fallbackQueue = recentlyAdded, resume = true))
+                                onPlay(viewModel.buildContextualPlaybackRequest(hero, fallbackQueue = recentMovies, resume = true))
                             }
                         },
-                        onDetails = { libraryActions.openDetails(hero, recentlyAdded) },
+                        onDetails = { libraryActions.openDetails(hero, recentMovies) },
                     )
                 }
             }
@@ -142,20 +155,66 @@ fun HomeScreen(
 
             if (showRecent) {
                 item {
-                    HorizontalMediaRow(
+                    HorizontalCardRow(
                         title = "Recently Added",
                         items = recentlyAdded,
+                        itemKey = { entry ->
+                            when (entry) {
+                                is HomeRecentEntry.Movie -> entry.item.item.fingerprint
+                                is HomeRecentEntry.Series -> "show:${entry.show.showKey}"
+                            }
+                        },
                         wideCards = rowWide,
-                        ratingDisplayMode = settings.ratingDisplayMode,
                         isFirstSection = !showHero && !showContinue,
                         isLastSection = !showPinnedSection,
                         firstItemFocusRequester = if (!showHero && !showContinue) primaryFocusRequester else null,
-                        onItemClick = { idx, item ->
-                            if (item.hasResume) libraryActions.openDetails(item, recentlyAdded)
-                            else onPlay(PlaybackRequest(recentlyAdded, idx, resume = false))
+                        onItemClick = { _, entry ->
+                            when (entry) {
+                                is HomeRecentEntry.Series -> openSeries(entry.show)
+                                is HomeRecentEntry.Movie -> {
+                                    val movie = entry.item
+                                    if (movie.hasResume) {
+                                        libraryActions.openDetails(movie, recentMovies)
+                                    } else {
+                                        onPlay(PlaybackRequest(recentMovies, recentMovies.indexOf(movie).coerceAtLeast(0), resume = false))
+                                    }
+                                }
+                            }
                         },
-                        onItemLongClick = { libraryActions.openMediaMenu(it, recentlyAdded) },
-                    )
+                        onItemLongClick = { entry ->
+                            when (entry) {
+                                is HomeRecentEntry.Series -> libraryActions.openShowMenu(entry.show) { openSeries(entry.show) }
+                                is HomeRecentEntry.Movie -> libraryActions.openMediaMenu(entry.item, recentMovies)
+                            }
+                        },
+                        caption = { entry ->
+                            when (entry) {
+                                is HomeRecentEntry.Movie -> entry.item.displayTitle
+                                is HomeRecentEntry.Series -> entry.show.showTitle
+                            }
+                        },
+                    ) { entry ->
+                        when (entry) {
+                            is HomeRecentEntry.Movie -> MediaCardArtwork(entry.item, rowWide, settings.ratingDisplayMode)
+                            // Series art only (poster/backdrop), never an episode still
+                            is HomeRecentEntry.Series -> {
+                                PosterArtwork(
+                                    url = if (rowWide) entry.show.backdropUrl else entry.show.posterUrl,
+                                    title = entry.show.showTitle,
+                                    wide = rowWide,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                RatingBadgePill(
+                                    tmdbRating = entry.show.rating,
+                                    userRating = entry.show.userRating,
+                                    displayMode = settings.ratingDisplayMode,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(start = 6.dp, bottom = 8.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -376,6 +435,69 @@ private fun HorizontalMediaRow(
     firstItemFocusRequester: FocusRequester?,
     onItemClick: (Int, MediaItemWithDetails) -> Unit,
     onItemLongClick: (MediaItemWithDetails) -> Unit,
+) = HorizontalCardRow(
+    title = title,
+    items = items,
+    itemKey = { it.item.fingerprint },
+    wideCards = wideCards,
+    isFirstSection = isFirstSection,
+    isLastSection = isLastSection,
+    firstItemFocusRequester = firstItemFocusRequester,
+    onItemClick = onItemClick,
+    onItemLongClick = onItemLongClick,
+    caption = { it.displayTitle },
+) { MediaCardArtwork(it, wideCards, ratingDisplayMode) }
+
+@Composable
+private fun BoxScope.MediaCardArtwork(entry: MediaItemWithDetails, wideCards: Boolean, ratingDisplayMode: RatingDisplayMode) {
+    PosterArtwork(
+        url = if (wideCards) entry.effectiveBackdropUrl else entry.effectivePosterUrl,
+        title = entry.displayTitle,
+        wide = wideCards,
+        modifier = Modifier.fillMaxSize(),
+    )
+    entry.episodeTag?.let { tag ->
+        Box(Modifier.align(Alignment.TopStart).padding(6.dp)) { TechBadge(label = tag) }
+    }
+    RatingBadgePill(
+        tmdbRating = entry.tmdbRating,
+        userRating = entry.myRating,
+        displayMode = ratingDisplayMode,
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(start = 6.dp, bottom = 8.dp),
+    )
+    if (entry.progressFraction > 0.01f && !entry.isWatched) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .height(4.dp)
+                .background(Color.Black.copy(alpha = 0.65f)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(entry.progressFraction)
+                    .background(HarborColors.Cyan),
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> HorizontalCardRow(
+    title: String,
+    items: List<T>,
+    itemKey: (T) -> String,
+    wideCards: Boolean,
+    isFirstSection: Boolean,
+    isLastSection: Boolean,
+    firstItemFocusRequester: FocusRequester?,
+    onItemClick: (Int, T) -> Unit,
+    onItemLongClick: (T) -> Unit,
+    caption: (T) -> String,
+    artwork: @Composable BoxScope.(T) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -391,7 +513,7 @@ private fun HorizontalMediaRow(
                 .focusRestorer()
                 .focusGroup(),
         ) {
-            itemsIndexed(items, key = { _, it -> it.item.fingerprint }) { index, entry ->
+            itemsIndexed(items, key = { _, it -> itemKey(it) }) { index, entry ->
                 var focused by remember { mutableStateOf(false) }
                 Column(
                     modifier = Modifier
@@ -418,42 +540,11 @@ private fun HorizontalMediaRow(
                             }
                             .onFocusChanged { focused = it.isFocused },
                     ) {
-                        Box(Modifier.fillMaxSize()) {
-                            PosterArtwork(
-                                url = if (wideCards) entry.effectiveBackdropUrl else entry.effectivePosterUrl,
-                                title = entry.displayTitle,
-                                wide = wideCards,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            RatingBadgePill(
-                                tmdbRating = entry.tmdbRating,
-                                userRating = entry.myRating,
-                                displayMode = ratingDisplayMode,
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(start = 6.dp, bottom = 8.dp),
-                            )
-                            if (entry.progressFraction > 0.01f && !entry.isWatched) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomStart)
-                                        .fillMaxWidth()
-                                        .height(4.dp)
-                                        .background(Color.Black.copy(alpha = 0.65f)),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxHeight()
-                                            .fillMaxWidth(entry.progressFraction)
-                                            .background(HarborColors.Cyan),
-                                    )
-                                }
-                            }
-                        }
+                        Box(Modifier.fillMaxSize()) { artwork(entry) }
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = entry.displayTitle,
+                        text = caption(entry),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = HarborColors.TextPrimary,

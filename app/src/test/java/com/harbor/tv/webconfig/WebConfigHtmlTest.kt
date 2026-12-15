@@ -19,7 +19,7 @@ class WebConfigHtmlTest {
         assertTrue(html.contains("action=\"/upnp\""))
         assertTrue(html.contains("action=\"/playlist\""))
         assertTrue(html.contains("value=\"4821\""))
-        assertTrue(html.contains("Configured (key stored securely on TV)"))
+        assertTrue(html.contains("Configured (key stored on the TV)"))
         assertTrue(html.contains("Saved &lt;test&gt; &amp; &quot;share&quot;"))
         assertFalse(html.contains("Saved <test>"))
     }

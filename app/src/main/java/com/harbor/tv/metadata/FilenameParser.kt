@@ -14,7 +14,7 @@ data class ParsedMediaName(
     val hdrFormat: String = "",
 ) {
     val showKey: String
-        get() = if (isEpisode) title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-') else ""
+        get() = if (isEpisode) FilenameParser.showKeyOf(title) else ""
 }
 
 object FilenameParser {
@@ -34,6 +34,25 @@ object FilenameParser {
     private val releaseCutoffRegex = Regex(
         """(?i)(?:\b(?:2160p|1080p|1080i|720p|480p)(?=\b|[A-Za-z])|\b(?:4K|UHD|WEB[-_. ]?DL|WEBRip|BluRay|BDRip|BRRip|HDRip|DVDRip|REMUX|H\.?265|x265|HEVC|H\.?264|x264|AV1|VP9|DDPA|DDP|EAC3|AC3|TrueHD|DTS|FLAC|10bit)\b)"""
     )
+
+    private val showKeySeparatorRegex = Regex("""[^\p{L}\p{N}]+""")
+    private val trailingDashRegex = Regex("""\s+-\s+$""")
+    private val whitespaceRegex = Regex("""\s+""")
+    private val av1Regex = Regex("""\bav1\b""")
+    private val hevcRegex = Regex("""\b(h\.?265|x265|hevc)\b""")
+    private val h264Regex = Regex("""\b(h\.?264|x264|avc)\b""")
+    private val vp9Regex = Regex("""\bvp9\b""")
+    private val dtsHdRegex = Regex("""\bdts[-_. ]?hd\b""")
+    private val dtsRegex = Regex("""\bdts\b""")
+    private val ddPlusRegex = Regex("""\b(ddpa|ddp(?=\d|\b)|e-?ac-?3|dd\+)(?=\d|\b|\.)""")
+    private val ac3Regex = Regex("""\b(ac-?3|dd5\.1)(?=\d|\b)""")
+    private val dvRegex = Regex("""(?i)\b(dv|dovi|dolby[-_. ]?vision)\b""")
+    private val hdr10PlusRegex = Regex("""(?i)\bhdr10\+|hdr10plus\b""")
+    private val hdrRegex = Regex("""(?i)\b(hdr10|hdr)\b""")
+
+    /** Groups episodes into a show. Keeps letters and digits of any script, so non-Latin titles get a key. */
+    fun showKeyOf(title: String): String =
+        title.lowercase().replace(showKeySeparatorRegex, "-").trim('-')
 
     fun parse(rawFilenameOrTitle: String): ParsedMediaName {
         val noExt = rawFilenameOrTitle.trim().replace(extRegex, "")
@@ -103,7 +122,7 @@ object FilenameParser {
         val cleaned = segment
             .replace('.', ' ')
             .replace('_', ' ')
-            .replace(Regex("""\s+-\s+$"""), " ")
+            .replace(trailingDashRegex, " ")
             .trimStart()
         val yearMatches = yearRegex.findAll(cleaned)
             .filter { match ->
@@ -135,7 +154,7 @@ object FilenameParser {
     private fun cleanTokens(raw: String): String {
         return raw.replace('.', ' ')
             .replace('_', ' ')
-            .replace(Regex("""\s+"""), " ")
+            .replace(whitespaceRegex, " ")
             .trim(' ', '-', '–', ':')
     }
 
@@ -150,10 +169,10 @@ object FilenameParser {
     private fun detectVideoCodec(text: String): String {
         val lower = text.lowercase()
         return when {
-            Regex("""\bav1\b""").containsMatchIn(lower) -> "AV1"
-            Regex("""\b(h\.?265|x265|hevc)\b""").containsMatchIn(lower) -> "HEVC"
-            Regex("""\b(h\.?264|x264|avc)\b""").containsMatchIn(lower) -> "H.264"
-            Regex("""\bvp9\b""").containsMatchIn(lower) -> "VP9"
+            av1Regex.containsMatchIn(lower) -> "AV1"
+            hevcRegex.containsMatchIn(lower) -> "HEVC"
+            h264Regex.containsMatchIn(lower) -> "H.264"
+            vp9Regex.containsMatchIn(lower) -> "VP9"
             else -> ""
         }
     }
@@ -163,11 +182,11 @@ object FilenameParser {
         val hasAtmos = lower.contains("atmos")
         return when {
             lower.contains("truehd") -> if (hasAtmos) "TrueHD Atmos" else "TrueHD"
-            Regex("""\bdts[-_. ]?hd\b""").containsMatchIn(lower) -> "DTS-HD MA"
-            Regex("""\bdts\b""").containsMatchIn(lower) -> "DTS"
-            Regex("""\b(ddpa|ddp(?=\d|\b)|e-?ac-?3|dd\+)(?=\d|\b|\.)""").containsMatchIn(lower) ->
+            dtsHdRegex.containsMatchIn(lower) -> "DTS-HD MA"
+            dtsRegex.containsMatchIn(lower) -> "DTS"
+            ddPlusRegex.containsMatchIn(lower) ->
                 if (hasAtmos) "DD+ Atmos" else "DD+"
-            Regex("""\b(ac-?3|dd5\.1)(?=\d|\b)""").containsMatchIn(lower) -> "AC-3"
+            ac3Regex.containsMatchIn(lower) -> "AC-3"
             lower.contains("flac") -> "FLAC"
             lower.contains("aac") -> "AAC"
             else -> ""
@@ -175,9 +194,9 @@ object FilenameParser {
     }
 
     private fun detectHdrFormat(text: String): String {
-        val hasDv = Regex("""(?i)\b(dv|dovi|dolby[-_. ]?vision)\b""").containsMatchIn(text)
-        val hasHdr10Plus = Regex("""(?i)\bhdr10\+|hdr10plus\b""").containsMatchIn(text)
-        val hasHdr = Regex("""(?i)\b(hdr10|hdr)\b""").containsMatchIn(text)
+        val hasDv = dvRegex.containsMatchIn(text)
+        val hasHdr10Plus = hdr10PlusRegex.containsMatchIn(text)
+        val hasHdr = hdrRegex.containsMatchIn(text)
         return when {
             hasDv && hasHdr10Plus -> "DV + HDR10+"
             hasDv && hasHdr -> "DV + HDR"

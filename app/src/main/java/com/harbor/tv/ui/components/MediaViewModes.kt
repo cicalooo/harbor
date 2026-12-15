@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -131,13 +132,7 @@ fun TechBadge(
 fun HdrAndCodecBadges(item: MediaItemWithDetails) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (item.item.hdrFormat.isNotBlank()) {
-            val isDv = item.item.hdrFormat.contains("DV", ignoreCase = true) ||
-                item.item.hdrFormat.contains("Dolby", ignoreCase = true)
-            TechBadge(
-                label = item.item.hdrFormat,
-                color = if (isDv) HarborColors.BadgeDv else HarborColors.BadgeHdr,
-                textColor = if (isDv) Color.White else Color.Black,
-            )
+            HdrBadge(item.item.hdrFormat)
         }
         if (item.item.resolution.isNotBlank()) {
             TechBadge(
@@ -183,9 +178,10 @@ fun MediaLibraryView(
     }
 
     when (viewMode) {
-        ViewMode.POSTER_GRID -> PosterGridView(
+        ViewMode.POSTER_GRID -> MediaGridView(
             items = items,
             columns = 6,
+            wide = false,
             compact = false,
             ratingDisplayMode = ratingDisplayMode,
             initialFocusIndex = initialFocusIndex,
@@ -200,9 +196,11 @@ fun MediaLibraryView(
             modifier = modifier,
         )
 
-        ViewMode.WIDE_GRID -> WideBackdropGridView(
+        ViewMode.WIDE_GRID -> MediaGridView(
             items = items,
             columns = 3,
+            wide = true,
+            compact = false,
             ratingDisplayMode = ratingDisplayMode,
             initialFocusIndex = initialFocusIndex,
             targetFocusIndex = targetFocusIndex,
@@ -231,9 +229,10 @@ fun MediaLibraryView(
             modifier = modifier,
         )
 
-        ViewMode.COMPACT_WALL -> PosterGridView(
+        ViewMode.COMPACT_WALL -> MediaGridView(
             items = items,
             columns = 8,
+            wide = false,
             compact = true,
             ratingDisplayMode = ratingDisplayMode,
             initialFocusIndex = initialFocusIndex,
@@ -251,9 +250,10 @@ fun MediaLibraryView(
 }
 
 @Composable
-private fun PosterGridView(
+private fun MediaGridView(
     items: List<MediaItemWithDetails>,
     columns: Int,
+    wide: Boolean,
     compact: Boolean,
     ratingDisplayMode: RatingDisplayMode,
     initialFocusIndex: Int,
@@ -285,11 +285,16 @@ private fun PosterGridView(
         }
     }
 
+    val gap = when {
+        compact -> 8.dp
+        wide -> 12.dp
+        else -> 14.dp
+    }
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Fixed(columns),
         contentPadding = PaddingValues(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(gap),
         verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
         modifier = modifier
             .fillMaxSize()
@@ -317,7 +322,7 @@ private fun PosterGridView(
                     colors = CardDefaults.colors(containerColor = HarborColors.Surface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(2f / 3f)
+                        .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
                         .let {
                             if (index == resolvedTargetIdx && targetItemFocusRequester != null) {
                                 it.focusRequester(targetItemFocusRequester)
@@ -338,49 +343,7 @@ private fun PosterGridView(
                         },
                 ) {
                     Box(Modifier.fillMaxSize()) {
-                        PosterArtwork(
-                            url = entry.effectivePosterUrl,
-                            title = entry.displayTitle,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-
-                        if (entry.isWatched) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Watched",
-                                tint = HarborColors.Success,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(20.dp),
-                            )
-                        }
-
-                        if (!compact && entry.item.hdrFormat.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(6.dp),
-                            ) {
-                                TechBadge(
-                                    label = entry.item.hdrFormat,
-                                    color = if (entry.item.hdrFormat.contains("DV", true)) HarborColors.BadgeDv else HarborColors.BadgeHdr,
-                                    textColor = if (entry.item.hdrFormat.contains("DV", true)) Color.White else Color.Black,
-                                )
-                            }
-                        }
-
-                        if (!compact) {
-                            RatingBadgePill(
-                                tmdbRating = entry.tmdbRating,
-                                userRating = entry.myRating,
-                                displayMode = ratingDisplayMode,
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(start = 6.dp, bottom = 8.dp),
-                            )
-                        }
-
+                        if (wide) WideCardArtwork(entry, ratingDisplayMode) else PosterCardArtwork(entry, compact, ratingDisplayMode)
                         if (entry.progressFraction > 0.01f && !entry.isWatched) {
                             Box(
                                 modifier = Modifier
@@ -410,11 +373,18 @@ private fun PosterGridView(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    entry.displayYear?.let { yr ->
+                    val subLine = listOfNotNull(
+                        entry.displayYear?.toString(),
+                        entry.item.videoCodec.takeIf { wide && it.isNotBlank() },
+                        entry.item.audioCodec.takeIf { wide && it.isNotBlank() },
+                    ).joinToString(" • ")
+                    if (subLine.isNotBlank()) {
                         Text(
-                            text = yr.toString(),
+                            text = subLine,
                             style = MaterialTheme.typography.labelMedium,
                             color = HarborColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -424,232 +394,110 @@ private fun PosterGridView(
 }
 
 @Composable
-private fun WideBackdropGridView(
-    items: List<MediaItemWithDetails>,
-    columns: Int,
-    ratingDisplayMode: RatingDisplayMode,
-    initialFocusIndex: Int,
-    targetFocusIndex: Int?,
-    targetItemFocusRequester: FocusRequester?,
-    focusRequestNonce: Int,
-    leftFocusTarget: FocusRequester?,
-    upFocusTarget: FocusRequester?,
-    onFocusIndexChanged: (Int) -> Unit,
-    onItemClick: (Int, MediaItemWithDetails) -> Unit,
-    onItemLongClick: (MediaItemWithDetails) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val resolvedTargetIdx = (targetFocusIndex ?: initialFocusIndex).coerceIn(0, (items.size - 1).coerceAtLeast(0))
-    val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = resolvedTargetIdx)
-    var initialScrollSynced by remember { mutableStateOf(false) }
+private fun HdrBadge(hdrFormat: String) {
+    val isDv = hdrFormat.contains("DV", true) || hdrFormat.contains("Dolby", true)
+    TechBadge(
+        label = hdrFormat,
+        color = if (isDv) HarborColors.BadgeDv else HarborColors.BadgeHdr,
+        textColor = if (isDv) Color.White else Color.Black,
+    )
+}
 
-    LaunchedEffect(resolvedTargetIdx, items.size) {
-        if (!initialScrollSynced && items.isNotEmpty() && resolvedTargetIdx > 0) {
-            initialScrollSynced = true
-            gridState.scrollToItem(resolvedTargetIdx)
-        }
-    }
+@Composable
+private fun WatchedMark(modifier: Modifier) {
+    Icon(
+        imageVector = Icons.Default.CheckCircle,
+        contentDescription = "Watched",
+        tint = HarborColors.Success,
+        modifier = modifier.size(20.dp),
+    )
+}
 
-    LaunchedEffect(focusRequestNonce, targetFocusIndex, items.size) {
-        if (focusRequestNonce > 0 && items.isNotEmpty() && targetItemFocusRequester != null) {
-            gridState.scrollToItem(resolvedTargetIdx)
-            targetItemFocusRequester.requestFocusWithRetry()
-        }
-    }
-
-    LazyVerticalGrid(
-        state = gridState,
-        columns = GridCells.Fixed(columns),
-        contentPadding = PaddingValues(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = modifier
-            .fillMaxSize()
-            .let {
-                if (targetItemFocusRequester != null) it.focusRestorer(targetItemFocusRequester)
-                else it.focusRestorer()
-            }
-            .focusGroup(),
+@Composable
+private fun BoxScope.PosterCardArtwork(entry: MediaItemWithDetails, compact: Boolean, ratingDisplayMode: RatingDisplayMode) {
+    PosterArtwork(
+        url = entry.effectivePosterUrl,
+        title = entry.displayTitle,
+        modifier = Modifier.fillMaxSize(),
+    )
+    if (entry.isWatched) WatchedMark(Modifier.align(Alignment.TopEnd).padding(6.dp))
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
     ) {
-        itemsIndexed(items, key = { _, it -> it.item.fingerprint }) { index, entry ->
-            var focused by remember { mutableStateOf(false) }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .zIndex(if (focused) 1f else 0f),
-            ) {
-                Card(
-                    onClick = { onItemClick(index, entry) },
-                    onLongClick = { onItemLongClick(entry) },
-                    shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
-                    scale = CardDefaults.scale(focusedScale = 1.035f),
-                    border = CardDefaults.border(
-                        focusedBorder = Border(BorderStroke(2.5.dp, HarborColors.Cyan), shape = RoundedCornerShape(10.dp)),
-                    ),
-                    colors = CardDefaults.colors(containerColor = HarborColors.Surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .let {
-                            if (index == resolvedTargetIdx && targetItemFocusRequester != null) {
-                                it.focusRequester(targetItemFocusRequester)
-                            } else {
-                                it
-                            }
-                        }
-                        .gridEdgeProperties(
-                            index = index,
-                            totalCount = items.size,
-                            columns = columns,
-                            leftTarget = leftFocusTarget,
-                            upTarget = upFocusTarget,
-                        )
-                        .onFocusChanged {
-                            focused = it.isFocused
-                            if (it.isFocused) onFocusIndexChanged(index)
-                        },
-                ) {
-                    Box(Modifier.fillMaxSize()) {
-                        PosterArtwork(
-                            url = entry.effectiveBackdropUrl,
-                            title = entry.displayTitle,
-                            wide = true,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.55f to Color.Transparent,
-                                        1f to Color.Black.copy(alpha = 0.72f),
-                                    ),
-                                ),
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(8.dp),
-                        ) {
-                            if (entry.item.hdrFormat.isNotBlank()) {
-                                val isDv = entry.item.hdrFormat.contains("DV", true) ||
-                                    entry.item.hdrFormat.contains("Dolby", true)
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background((if (isDv) HarborColors.BadgeDv else HarborColors.BadgeHdr).copy(alpha = 0.90f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                ) {
-                                    Text(
-                                        text = entry.item.hdrFormat,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (isDv) Color.White else Color.Black,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                            if (entry.item.resolution.isNotBlank()) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(
-                                            (if (entry.item.resolution == "4K") HarborColors.Badge4k else HarborColors.SurfaceHighlight)
-                                                .copy(alpha = 0.90f),
-                                        )
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                ) {
-                                    Text(
-                                        text = entry.item.resolution,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (entry.item.resolution == "4K") Color(0xFF041422) else HarborColors.TextPrimary,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
+        entry.episodeTag?.let { TechBadge(label = it) }
+        if (!compact && entry.item.hdrFormat.isNotBlank()) HdrBadge(entry.item.hdrFormat)
+    }
+    if (!compact) {
+        RatingBadgePill(
+            tmdbRating = entry.tmdbRating,
+            userRating = entry.myRating,
+            displayMode = ratingDisplayMode,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 6.dp, bottom = 8.dp),
+        )
+    }
+}
 
-                        if (entry.isWatched) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Watched",
-                                tint = HarborColors.Success,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(8.dp)
-                                    .size(20.dp),
-                            )
-                        }
-
-                        RatingBadgePill(
-                            tmdbRating = entry.tmdbRating,
-                            userRating = entry.myRating,
-                            displayMode = ratingDisplayMode,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 8.dp, bottom = 8.dp),
-                        )
-
-                        val dur = formatDuration(entry.effectiveDurationMs)
-                        if (dur.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(8.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(Color.Black.copy(alpha = 0.72f))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            ) {
-                                Text(
-                                    text = dur,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = HarborColors.TextPrimary,
-                                )
-                            }
-                        }
-
-                        if (entry.progressFraction > 0.01f && !entry.isWatched) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .background(Color.Black.copy(alpha = 0.65f)),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(entry.progressFraction)
-                                        .background(HarborColors.Cyan),
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = entry.displayTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = HarborColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val subLine = listOfNotNull(
-                    entry.displayYear?.toString(),
-                    entry.item.videoCodec.takeIf { it.isNotBlank() },
-                    entry.item.audioCodec.takeIf { it.isNotBlank() },
-                ).joinToString(" • ")
-                if (subLine.isNotBlank()) {
-                    Text(
-                        text = subLine,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = HarborColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+@Composable
+private fun BoxScope.WideCardArtwork(entry: MediaItemWithDetails, ratingDisplayMode: RatingDisplayMode) {
+    PosterArtwork(
+        url = entry.effectiveBackdropUrl,
+        title = entry.displayTitle,
+        wide = true,
+        modifier = Modifier.fillMaxSize(),
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0.55f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.72f),
+                ),
+            ),
+    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(8.dp),
+    ) {
+        entry.episodeTag?.let { TechBadge(label = it) }
+        if (entry.item.hdrFormat.isNotBlank()) HdrBadge(entry.item.hdrFormat)
+        if (entry.item.resolution.isNotBlank()) {
+            TechBadge(
+                label = entry.item.resolution,
+                color = if (entry.item.resolution == "4K") HarborColors.Badge4k else HarborColors.SurfaceHighlight,
+                textColor = if (entry.item.resolution == "4K") Color(0xFF041422) else HarborColors.TextPrimary,
+            )
+        }
+    }
+    if (entry.isWatched) WatchedMark(Modifier.align(Alignment.TopEnd).padding(8.dp))
+    RatingBadgePill(
+        tmdbRating = entry.tmdbRating,
+        userRating = entry.myRating,
+        displayMode = ratingDisplayMode,
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(start = 8.dp, bottom = 8.dp),
+    )
+    val dur = formatDuration(entry.effectiveDurationMs)
+    if (dur.isNotBlank()) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(8.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(Color.Black.copy(alpha = 0.72f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        ) {
+            Text(
+                text = dur,
+                style = MaterialTheme.typography.labelMedium,
+                color = HarborColors.TextPrimary,
+            )
         }
     }
 }
@@ -755,7 +603,7 @@ private fun DetailedSplitListView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = entry.displayTitle,
+                                text = entry.episodeTag?.let { "$it · ${entry.displayTitle}" } ?: entry.displayTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = HarborColors.TextPrimary,
                                 maxLines = 1,
@@ -832,7 +680,7 @@ private fun DetailedSplitListView(
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
-                            text = activeItem.displayTitle,
+                            text = activeItem.episodeTag?.let { "$it · ${activeItem.displayTitle}" } ?: activeItem.displayTitle,
                             style = MaterialTheme.typography.headlineMedium,
                             color = HarborColors.TextPrimary,
                             maxLines = 2,

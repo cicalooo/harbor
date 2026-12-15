@@ -34,9 +34,6 @@ interface MediaSourceDao {
     @Query("SELECT * FROM media_sources ORDER BY lastSeenEpoch DESC, name ASC")
     fun observeAll(): Flow<List<MediaSourceEntity>>
 
-    @Query("SELECT * FROM media_sources WHERE type = :type ORDER BY lastSeenEpoch DESC, name ASC")
-    fun observeByType(type: String): Flow<List<MediaSourceEntity>>
-
     @Query("SELECT * FROM media_sources WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): MediaSourceEntity?
 
@@ -83,11 +80,12 @@ interface MediaItemDao {
         """
         SELECT m.* FROM media_items m
         INNER JOIN metadata md ON m.fingerprint = md.fingerprint
+        WHERE m.mediaType = 'MOVIE'
         ORDER BY m.dateAddedEpoch DESC
         LIMIT :limit
         """
     )
-    fun observeRecentlyAdded(limit: Int = 24): Flow<List<MediaItemWithDetails>>
+    fun observeRecentlyAddedMovies(limit: Int = 24): Flow<List<MediaItemWithDetails>>
 
     @Transaction
     @Query(
@@ -133,31 +131,6 @@ interface MediaItemDao {
     )
     fun searchMoviesByLike(likeQuery: String): Flow<List<MediaItemWithDetails>>
 
-    @Transaction
-    @Query(
-        """
-        SELECT m.* FROM media_items m
-        INNER JOIN metadata md ON m.fingerprint = md.fingerprint
-        JOIN media_items_fts fts ON m.rowid = fts.rowid
-        WHERE media_items_fts MATCH :ftsQuery AND m.mediaType = 'MOVIE'
-        ORDER BY COALESCE(NULLIF(md.customTitle, ''), NULLIF(md.title, ''), NULLIF(m.parsedTitle, ''), m.title) ASC
-        """
-    )
-    fun searchMovies(ftsQuery: String): Flow<List<MediaItemWithDetails>>
-
-    @Transaction
-    @Query(
-        """
-        SELECT m.* FROM media_items m
-        INNER JOIN metadata md ON m.fingerprint = md.fingerprint
-        JOIN media_items_fts fts ON m.rowid = fts.rowid
-        WHERE media_items_fts MATCH :ftsQuery
-        ORDER BY m.dateAddedEpoch DESC
-        LIMIT 50
-        """
-    )
-    fun searchAll(ftsQuery: String): Flow<List<MediaItemWithDetails>>
-
     @Query(
         """
         SELECT
@@ -166,7 +139,7 @@ interface MediaItemDao {
             COUNT(m.fingerprint) AS episodeCount,
             SUM(CASE WHEN COALESCE(p.watched, 0) = 1 THEN 1 ELSE 0 END) AS watchedCount,
             MAX(COALESCE(NULLIF(md.showPosterUrl, ''), NULLIF(md.posterUrl, ''), m.thumbUrl)) AS posterUrl,
-            MAX(COALESCE(NULLIF(md.showBackdropUrl, ''), NULLIF(md.backdropUrl, ''), NULLIF(md.stillUrl, ''), m.thumbUrl)) AS backdropUrl,
+            MAX(COALESCE(NULLIF(md.showBackdropUrl, ''), NULLIF(md.showPosterUrl, ''), m.thumbUrl)) AS backdropUrl,
             MAX(COALESCE(md.releaseYear, m.parsedYear)) AS releaseYear,
             MAX(m.dateAddedEpoch) AS latestAddedEpoch,
             COALESCE(MAX(md.tmdbShowId), 0) AS tmdbShowId,
@@ -259,8 +232,11 @@ interface MediaItemDao {
     @Query("SELECT fingerprint FROM media_items WHERE sourceId = :sourceId")
     suspend fun getFingerprintsBySource(sourceId: String): List<String>
 
-    @Query("SELECT * FROM media_items WHERE sourceId = :sourceId AND parentId = :parentId")
-    suspend fun getBySourceAndParent(sourceId: String, parentId: String): List<MediaItemEntity>
+    @Query("SELECT fingerprint FROM media_items WHERE sourceId = :sourceId AND parentId = :parentId")
+    suspend fun getFingerprintsBySourceAndParent(sourceId: String, parentId: String): List<String>
+
+    @Query("UPDATE media_items SET scrapeAttemptEpoch = :epoch WHERE fingerprint IN (:fingerprints)")
+    suspend fun markScrapeAttempted(fingerprints: List<String>, epoch: Long)
 
     @Query(
         """
@@ -277,50 +253,33 @@ interface MediaItemDao {
     @Query("DELETE FROM media_items WHERE fingerprint IN (:fingerprints)")
     suspend fun deleteByFingerprints(fingerprints: List<String>)
 
-    @Query("UPDATE media_items SET mediaType = :mediaType, showKey = :showKey WHERE fingerprint = :fingerprint")
-    suspend fun updateMediaTypeAndShowKey(fingerprint: String, mediaType: String, showKey: String)
+    @Query(
+        """
+        SELECT m.* FROM media_items m
+        LEFT JOIN metadata md ON m.fingerprint = md.fingerprint
+        WHERE md.fingerprint IS NULL AND m.scrapeAttemptEpoch < :attemptedBefore
+        ORDER BY m.dateAddedEpoch DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getAllWithoutMetadata(attemptedBefore: Long, limit: Int): List<MediaItemEntity>
 
     @Query(
         """
         SELECT m.* FROM media_items m
         LEFT JOIN metadata md ON m.fingerprint = md.fingerprint
-        WHERE md.fingerprint IS NULL AND m.mediaType != 'UNSCRAPED'
+        WHERE md.fingerprint IS NULL AND m.mediaType = :mediaType AND m.scrapeAttemptEpoch < :attemptedBefore
         ORDER BY m.dateAddedEpoch DESC
         LIMIT :limit
         """
     )
-    suspend fun getUnscrapedItems(limit: Int = 200): List<MediaItemEntity>
-
-    @Query(
-        """
-        SELECT m.* FROM media_items m
-        LEFT JOIN metadata md ON m.fingerprint = md.fingerprint
-        WHERE md.fingerprint IS NULL
-        ORDER BY m.dateAddedEpoch DESC
-        LIMIT :limit
-        """
-    )
-    suspend fun getAllWithoutMetadata(limit: Int = 300): List<MediaItemEntity>
-
-    @Query(
-        """
-        SELECT m.* FROM media_items m
-        LEFT JOIN metadata md ON m.fingerprint = md.fingerprint
-        WHERE md.fingerprint IS NULL AND m.mediaType = :mediaType
-        ORDER BY m.dateAddedEpoch DESC
-        LIMIT :limit
-        """
-    )
-    suspend fun getAllWithoutMetadataByType(mediaType: String, limit: Int = 500): List<MediaItemEntity>
+    suspend fun getAllWithoutMetadataByType(mediaType: String, attemptedBefore: Long, limit: Int): List<MediaItemEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: MediaItemEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<MediaItemEntity>)
-
-    @Query("UPDATE media_items SET uri = :uri, objectId = :objectId, thumbUrl = CASE WHEN :thumbUrl != '' THEN :thumbUrl ELSE thumbUrl END WHERE fingerprint = :fingerprint")
-    suspend fun refreshLocation(fingerprint: String, uri: String, objectId: String, thumbUrl: String)
 
     @Query("DELETE FROM media_items WHERE sourceId = :sourceId")
     suspend fun deleteBySource(sourceId: String)
@@ -435,18 +394,6 @@ interface PlaylistDao {
     )
     fun observeEntries(playlistId: String): Flow<List<PlaylistEntryWithDetails>>
 
-    @Transaction
-    @Query(
-        """
-        SELECT e.playlistId, e.sortOrder, m.*
-        FROM playlist_entries e
-        INNER JOIN media_items m ON e.fingerprint = m.fingerprint
-        WHERE e.playlistId = :playlistId
-        ORDER BY e.sortOrder ASC
-        """
-    )
-    suspend fun getEntries(playlistId: String): List<PlaylistEntryWithDetails>
-
     @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM playlist_entries WHERE playlistId = :playlistId")
     suspend fun nextSortOrder(playlistId: String): Int
 
@@ -524,9 +471,6 @@ interface LibraryFolderDao {
 
     @Query("SELECT * FROM library_folders WHERE sourceId = :sourceId")
     suspend fun getBySource(sourceId: String): List<LibraryFolderEntity>
-
-    @Query("SELECT * FROM library_folders WHERE contentType = :contentType ORDER BY sourceName ASC, folderPath ASC")
-    suspend fun getByContentType(contentType: String): List<LibraryFolderEntity>
 
     @Query("SELECT * FROM library_folders WHERE sourceId = :sourceId AND folderId = :folderId LIMIT 1")
     suspend fun get(sourceId: String, folderId: String): LibraryFolderEntity?

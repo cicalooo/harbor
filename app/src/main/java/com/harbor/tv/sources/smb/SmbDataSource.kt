@@ -10,8 +10,6 @@ import com.harbor.tv.data.db.MediaSourceEntity
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.mssmb2.SMB2CreateDisposition
 import com.hierynomus.mssmb2.SMB2ShareAccess
-import com.hierynomus.smbj.SMBClient
-import com.hierynomus.smbj.connection.Connection
 import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
 import com.hierynomus.smbj.share.File as SmbFile
@@ -23,7 +21,7 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * Custom Media3 DataSource for SMB network shares.
+ * Custom Media3 DataSource for SMB network shares (sessions on SmbClientManager's pooled connection).
  * Pulls 1 MB chunks asynchronously into an adaptive circular RAM ring buffer (up to 32 MB)
  * so 4K HDR streams tolerate Wi-Fi / NAS jitter cleanly without over-allocating for small
  * container index probes.
@@ -51,8 +49,6 @@ class SmbDataSource(
 
     private var opened: Boolean = false
     private var currentUri: Uri? = null
-    private var client: SMBClient? = null
-    private var connection: Connection? = null
     private var session: Session? = null
     private var share: DiskShare? = null
     private var smbFile: SmbFile? = null
@@ -96,12 +92,8 @@ class SmbDataSource(
 
         try {
             val smbPath = relativePath.replace('/', '\\').trim('\\')
-            val smbClient = smbClientManager.createClient()
-            this.client = smbClient
-            val port = source.port.takeIf { it > 0 } ?: 445
-            val conn = smbClient.connect(source.host, port)
-            this.connection = conn
-            val authSession = conn.authenticate(smbClientManager.buildAuth(source))
+            // Pooled connection: a seek re-opens only the session and file, not TCP + negotiate
+            val authSession = smbClientManager.openSession(source)
             this.session = authSession
             val diskShare = authSession.connectShare(source.shareName) as DiskShare
             this.share = diskShare
@@ -273,13 +265,9 @@ class SmbDataSource(
         runCatching { smbFile?.close() }
         runCatching { share?.close() }
         runCatching { session?.close() }
-        runCatching { connection?.close() }
-        runCatching { client?.close() }
         smbFile = null
         share = null
         session = null
-        connection = null
-        client = null
     }
 
     override fun close() {

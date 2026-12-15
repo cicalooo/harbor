@@ -376,6 +376,10 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                                     currentDest = NavDest.SETTINGS
                                     focusContentTrigger++
                                 },
+                                onNavigateTvShows = {
+                                    currentDest = NavDest.TV_SHOWS
+                                    focusContentTrigger++
+                                },
                                 onAddToPlaylistRequest = { playlistTargetItem = it },
                                 primaryFocusRequester = tabPrimaryFocusRequester,
                             )

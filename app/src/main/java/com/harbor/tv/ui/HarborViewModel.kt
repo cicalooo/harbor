@@ -12,6 +12,7 @@ import com.harbor.tv.data.db.FileBrowserViewMode
 import com.harbor.tv.data.db.HarborDatabase
 import com.harbor.tv.data.db.LibraryContentType
 import com.harbor.tv.data.db.LibraryFolderEntity
+import com.harbor.tv.data.db.MediaItemEntity
 import com.harbor.tv.data.db.MediaItemWithDetails
 import com.harbor.tv.data.db.MediaKind
 import com.harbor.tv.data.db.MediaSourceEntity
@@ -31,6 +32,7 @@ import com.harbor.tv.data.settings.HarborThemePreset
 import com.harbor.tv.data.settings.HomeHeroStyle
 import com.harbor.tv.data.settings.HomeRowCardStyle
 import com.harbor.tv.data.settings.RatingDisplayMode
+import com.harbor.tv.metadata.FilenameParser
 import com.harbor.tv.metadata.TmdbAuthToken
 import com.harbor.tv.metadata.TmdbScraper
 import com.harbor.tv.metadata.TmdbSearchCandidate
@@ -82,6 +84,27 @@ sealed interface TmdbRatingTarget {
     data class Episode(val item: MediaItemWithDetails) : TmdbRatingTarget
 }
 
+/** A file TMDB could not match is asked about again after this long (titles get added to TMDB over time). */
+private const val RETRY_UNMATCHED_AFTER_MS = 7L * 24 * 60 * 60 * 1000
+
+/** Home "Recently Added" card: a movie, or a whole series (never a single episode, whose still could spoil it). */
+sealed interface HomeRecentEntry {
+    val addedEpoch: Long
+
+    data class Movie(val item: MediaItemWithDetails) : HomeRecentEntry {
+        override val addedEpoch: Long get() = item.item.dateAddedEpoch
+    }
+
+    data class Series(val show: ShowSummary) : HomeRecentEntry {
+        override val addedEpoch: Long get() = show.latestAddedEpoch
+    }
+}
+
+internal fun mergeHomeRecent(movies: List<MediaItemWithDetails>, shows: List<ShowSummary>, limit: Int = 24): List<HomeRecentEntry> =
+    (movies.map(HomeRecentEntry::Movie) + shows.map(HomeRecentEntry::Series))
+        .sortedByDescending { it.addedEpoch }
+        .take(limit)
+
 data class SourcesUiState(
     val activeSource: MediaSourceEntity? = null,
     val folderStack: List<Pair<String, String>> = emptyList(), // (id/path, display label)
@@ -121,10 +144,6 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
         .flatMapLatest { db.mediaItemDao().observeContinueWatching(20) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val recentlyAdded: StateFlow<List<MediaItemWithDetails>> = HarborDatabase.dbEpoch
-        .flatMapLatest { db.mediaItemDao().observeRecentlyAdded(24) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
     val pinnedPlaylists: StateFlow<List<PlaylistEntity>> = HarborDatabase.dbEpoch
         .flatMapLatest { db.playlistDao().observePinnedPlaylists() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -151,6 +170,21 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
     val shows: StateFlow<List<ShowSummary>> = HarborDatabase.dbEpoch
         .flatMapLatest { db.mediaItemDao().observeShowSummaries() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentlyAdded: StateFlow<List<HomeRecentEntry>> = combine(
+        HarborDatabase.dbEpoch.flatMapLatest { db.mediaItemDao().observeRecentlyAddedMovies(24) },
+        shows,
+    ) { movies, showList -> mergeHomeRecent(movies, showList) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Show to open when TV Shows is entered next (set by a Home series card). */
+    private var pendingShowKey: String? = null
+
+    fun requestOpenShow(showKey: String) {
+        pendingShowKey = showKey
+    }
+
+    fun consumePendingShowKey(): String? = pendingShowKey.also { pendingShowKey = null }
 
     val playlists: StateFlow<List<PlaylistWithCount>> = HarborDatabase.dbEpoch
         .flatMapLatest { db.playlistDao().observePlaylistsWithCount() }
@@ -614,35 +648,11 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
             )
             db.libraryFolderDao().upsert(entity)
             val label = contentTypeDisplayName(contentType)
-            if (!scrapeMutex.tryLock()) {
-                showStatus("Marked \"$folderPath\" as $label (a scan is already running)")
-                return@launch
-            }
-            try {
-                showStatus("Marked \"$folderPath\" as $label — scanning...")
-                val items = suspendRunCatching { app.sourceRepository.indexLibraryFolder(entity) }
-                    .getOrElse { emptyList() }
-                val key = app.settingsRepository.settingsFlow.first().tmdbApiKey
-                if (key.isNotBlank() && items.isNotEmpty()) {
-                    val existingMetaFps = HashSet<String>()
-                    items.map { it.fingerprint }.chunked(500).forEach { chunk ->
-                        db.metadataDao().getByFingerprints(chunk).forEach { existingMetaFps += it.fingerprint }
-                    }
-                    val toScrape = items.filter { it.fingerprint !in existingMetaFps }
-                    val scraped = if (toScrape.isNotEmpty()) {
-                        app.tmdbScraper.scrapeUnmatched(toScrape, key) { done, total ->
-                            _statusBanner.value = "Scraping $folderPath ($done/$total)..."
-                        }
-                    } else {
-                        0
-                    }
-                    showStatus("Indexed ${items.size} file(s) from \"$folderPath\", scraped $scraped with TMDB")
-                } else {
-                    showStatus("Marked \"$folderPath\" as $label (${items.size} file(s) indexed)")
-                }
-            } finally {
-                scrapeMutex.unlock()
-            }
+            indexThenScrape(
+                folderLabel = folderPath,
+                startStatus = "Marked \"$folderPath\" as $label — scanning...",
+                busyStatus = "Marked \"$folderPath\" as $label (a scan is already running)",
+            ) { app.sourceRepository.indexLibraryFolder(entity) }
         }
     }
 
@@ -659,65 +669,86 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
         val folderId = stack.lastOrNull()?.first ?: return
         val folderPath = stack.joinToString(" / ") { it.second }
         viewModelScope.launch {
-            if (!scrapeMutex.tryLock()) {
-                showStatus("A library scan/scrape is already in progress.")
+            val directMark = db.libraryFolderDao().get(src.id, folderId)
+            if (directMark != null) {
+                indexThenScrape(folderPath, "Scanning \"$folderPath\" as ${contentTypeDisplayName(directMark.contentType)}...") {
+                    app.sourceRepository.indexLibraryFolder(directMark)
+                }
                 return@launch
             }
-            try {
-                val directMark = db.libraryFolderDao().get(src.id, folderId)
-                val items = if (directMark != null) {
-                    showStatus("Scanning \"$folderPath\" as ${contentTypeDisplayName(directMark.contentType)}...")
-                    suspendRunCatching { app.sourceRepository.indexLibraryFolder(directMark) }
-                        .getOrElse { emptyList() }
-                } else {
-                    val ancestorTvMark = stack.dropLast(1).reversed().firstNotNullOfOrNull { (id, _) ->
-                        db.libraryFolderDao().get(src.id, id)
-                    }
-                    if (ancestorTvMark?.contentType == LibraryContentType.TV_SHOWS && stack.size >= 2) {
-                        val showFolderIdx = stack.indexOfFirst { it.first == ancestorTvMark.folderId } + 1
-                        val showHint = stack.getOrNull(showFolderIdx)?.second
-                        showStatus("Scanning \"$folderPath\" (Show: ${showHint ?: "TV"})...")
-                        suspendRunCatching {
-                            app.sourceRepository.indexFolderWithContentType(
-                                source = src,
-                                folderIdOrPath = folderId,
-                                contentType = LibraryContentType.TV_SHOWS,
-                                rootFolderName = showHint.orEmpty(),
-                            )
-                        }.getOrElse { emptyList() }
-                    } else if (ancestorTvMark?.contentType == LibraryContentType.MOVIES) {
-                        showStatus("Scanning \"$folderPath\" as Films...")
-                        suspendRunCatching {
-                            app.sourceRepository.indexFolderWithContentType(
-                                source = src,
-                                folderIdOrPath = folderId,
-                                contentType = LibraryContentType.MOVIES,
-                                rootFolderName = stack.last().second,
-                            )
-                        }.getOrElse { emptyList() }
-                    } else {
-                        showStatus("Indexing ${src.name}...")
-                        suspendRunCatching { app.sourceRepository.indexFolderRecursive(src, folderId) }
-                            .getOrElse { emptyList() }
-                    }
+            val ancestorMark = stack.dropLast(1).reversed().firstNotNullOfOrNull { (id, _) ->
+                db.libraryFolderDao().get(src.id, id)
+            }
+            if (ancestorMark?.contentType == LibraryContentType.TV_SHOWS && stack.size >= 2) {
+                val showFolderIdx = stack.indexOfFirst { it.first == ancestorMark.folderId } + 1
+                val showHint = stack.getOrNull(showFolderIdx)?.second
+                indexThenScrape(folderPath, "Scanning \"$folderPath\" (Show: ${showHint ?: "TV"})...") {
+                    app.sourceRepository.indexFolderWithContentType(
+                        source = src,
+                        folderIdOrPath = folderId,
+                        contentType = LibraryContentType.TV_SHOWS,
+                        rootFolderName = showHint.orEmpty(),
+                    )
                 }
-                val key = app.settingsRepository.settingsFlow.first().tmdbApiKey
-                val scraped = if (key.isNotBlank() && items.isNotEmpty()) {
-                    app.tmdbScraper.scrapeUnmatched(items, key) { done, total ->
-                        _statusBanner.value = "Scraping TMDB metadata ($done/$total)..."
-                    }
-                } else {
-                    0
+            } else if (ancestorMark?.contentType == LibraryContentType.MOVIES) {
+                indexThenScrape(folderPath, "Scanning \"$folderPath\" as Films...") {
+                    app.sourceRepository.indexFolderWithContentType(
+                        source = src,
+                        folderIdOrPath = folderId,
+                        contentType = LibraryContentType.MOVIES,
+                        rootFolderName = stack.last().second,
+                    )
                 }
-                refreshCurrentSourcesMetadataInPlace()
-                showStatus(
-                    "Indexed ${items.size} file(s)" +
-                        if (key.isNotBlank()) ", scraped $scraped with TMDB" else " (add TMDB key in Settings to scrape metadata)",
-                )
-            } finally {
-                scrapeMutex.unlock()
+            } else {
+                indexThenScrape(folderPath, "Indexing ${src.name}...") {
+                    app.sourceRepository.indexFolderRecursive(src, folderId)
+                }
             }
         }
+    }
+
+    /** Every folder scan goes through here: one scan at a time, index, then ask TMDB only about files without metadata. */
+    private suspend fun indexThenScrape(
+        folderLabel: String,
+        startStatus: String,
+        busyStatus: String = "A library scan/scrape is already in progress.",
+        index: suspend () -> List<MediaItemEntity>,
+    ) {
+        if (!scrapeMutex.tryLock()) {
+            showStatus(busyStatus)
+            return
+        }
+        try {
+            showStatus(startStatus)
+            val items = suspendRunCatching { index() }.getOrElse { emptyList() }
+            val key = app.settingsRepository.settingsFlow.first().tmdbApiKey
+            if (key.isBlank()) {
+                showStatus("Indexed ${items.size} file(s) from \"$folderLabel\" (add TMDB key in Settings to scrape metadata)")
+                return
+            }
+            val withMetadata = HashSet<String>()
+            items.map { it.fingerprint }.chunked(500).forEach { chunk ->
+                db.metadataDao().getByFingerprints(chunk).mapTo(withMetadata) { it.fingerprint }
+            }
+            val retryBefore = System.currentTimeMillis() - RETRY_UNMATCHED_AFTER_MS
+            val toScrape = items.filter { it.fingerprint !in withMetadata && it.scrapeAttemptEpoch < retryBefore }
+            val scraped = scrapeAndRemember(toScrape, key, "Scraping $folderLabel")
+            refreshCurrentSourcesMetadataInPlace()
+            showStatus("Indexed ${items.size} file(s) from \"$folderLabel\", scraped $scraped with TMDB")
+        } finally {
+            scrapeMutex.unlock()
+        }
+    }
+
+    /** Scrapes [items]. Files TMDB found no match for are not asked about again for [RETRY_UNMATCHED_AFTER_MS]. */
+    private suspend fun scrapeAndRemember(items: List<MediaItemEntity>, key: String, progressLabel: String): Int {
+        if (items.isEmpty()) return 0
+        val outcome = app.tmdbScraper.scrapeUnmatched(items, key) { done, total ->
+            _statusBanner.value = "$progressLabel ($done/$total)..."
+        }
+        val now = System.currentTimeMillis()
+        outcome.unmatchedFingerprints.chunked(500).forEach { db.mediaItemDao().markScrapeAttempted(it, now) }
+        return outcome.matched
     }
 
     fun scanAndScrapeAllLibraryFolders(contentTypeFilter: String? = null) {
@@ -753,15 +784,17 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
                     )
                     return@launch
                 }
+                val retryBefore = System.currentTimeMillis() - RETRY_UNMATCHED_AFTER_MS
+                val dao = db.mediaItemDao()
                 val unmatched = when (contentTypeFilter) {
-                    LibraryContentType.MOVIES -> db.mediaItemDao().getAllWithoutMetadataByType(MediaKind.MOVIE, limit = 1000)
-                    LibraryContentType.TV_SHOWS -> db.mediaItemDao().getAllWithoutMetadataByType(MediaKind.EPISODE, limit = 1000)
-                    else -> db.mediaItemDao().getAllWithoutMetadata(limit = 1000)
+                    LibraryContentType.MOVIES -> dao.getAllWithoutMetadataByType(MediaKind.MOVIE, retryBefore, limit = 1000)
+                    LibraryContentType.TV_SHOWS -> dao.getAllWithoutMetadataByType(MediaKind.EPISODE, retryBefore, limit = 1000)
+                    else -> dao.getAllWithoutMetadata(retryBefore, limit = 1000)
                 }
                 if (unmatched.isEmpty()) {
                     showStatus(
                         if (targetFolders.isNotEmpty()) {
-                            "Scanned ${targetFolders.size} folder(s) ($indexedTotal files). All items already have metadata."
+                            "Scanned ${targetFolders.size} folder(s) ($indexedTotal files). Nothing new to scrape (files TMDB could not match are retried weekly)."
                         } else {
                             "No unmatched items. Mark Films / TV folders in Sources first."
                         },
@@ -769,9 +802,7 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
                     return@launch
                 }
                 showStatus("Scraping ${unmatched.size} item(s)...")
-                val count = app.tmdbScraper.scrapeUnmatched(unmatched, key) { done, total ->
-                    _statusBanner.value = "Scraping TMDB metadata ($done/$total)..."
-                }
+                val count = scrapeAndRemember(unmatched, key, "Scraping TMDB metadata")
                 refreshCurrentSourcesMetadataInPlace()
                 showStatus(
                     "Scraped $count / ${unmatched.size} item(s)" +
@@ -1110,9 +1141,7 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
                 showStatus("Set your TMDB API key in Settings first.")
                 return@launch
             }
-            val resolvedShowKey = item.item.showKey.ifBlank {
-                candidate.title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-            }
+            val resolvedShowKey = item.item.showKey.ifBlank { FilenameParser.showKeyOf(candidate.title) }
             val normalizedItem = item.item.copy(
                 mediaType = MediaKind.EPISODE,
                 showKey = resolvedShowKey,
@@ -1253,10 +1282,15 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             val fps = eps.map { it.item.fingerprint }
-            db.excludedLibraryItemDao().upsertAll(exclusions)
-            db.metadataDao().deleteByFingerprints(fps)
-            db.playlistDao().removeEntriesByFingerprints(fps)
-            db.mediaItemDao().deleteByFingerprints(fps)
+            // Chunked: a long show passes SQLite's 999-variable limit on Android 9-11
+            db.withTransaction {
+                db.excludedLibraryItemDao().upsertAll(exclusions)
+                fps.chunked(500).forEach { chunk ->
+                    db.metadataDao().deleteByFingerprints(chunk)
+                    db.playlistDao().removeEntriesByFingerprints(chunk)
+                    db.mediaItemDao().deleteByFingerprints(chunk)
+                }
+            }
             showStatus("Removed \"${show.showTitle}\" (${fps.size} episode(s)) from library")
         }
     }
@@ -1580,39 +1614,15 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
 
     fun indexAndScrapeFolder(source: MediaSourceEntity, folderId: String, folderPath: String) {
         viewModelScope.launch {
-            if (!scrapeMutex.tryLock()) {
-                showStatus("A library scan/scrape is already in progress.")
-                return@launch
-            }
-            try {
-                val mark = db.libraryFolderDao().get(source.id, folderId)
-                val items = if (mark != null) {
-                    showStatus("Scanning \"$folderPath\" as ${contentTypeDisplayName(mark.contentType)}...")
-                    suspendRunCatching { app.sourceRepository.indexLibraryFolder(mark) }.getOrElse { emptyList() }
-                } else {
-                    showStatus("Indexing \"$folderPath\"...")
-                    suspendRunCatching { app.sourceRepository.indexFolderRecursive(source, folderId) }.getOrElse { emptyList() }
+            val mark = db.libraryFolderDao().get(source.id, folderId)
+            if (mark != null) {
+                indexThenScrape(folderPath, "Scanning \"$folderPath\" as ${contentTypeDisplayName(mark.contentType)}...") {
+                    app.sourceRepository.indexLibraryFolder(mark)
                 }
-                val key = app.settingsRepository.settingsFlow.first().tmdbApiKey
-                val scraped = if (key.isNotBlank() && items.isNotEmpty()) {
-                    val existingMetaFps = HashSet<String>()
-                    items.map { it.fingerprint }.chunked(500).forEach { chunk ->
-                        db.metadataDao().getByFingerprints(chunk).forEach { existingMetaFps += it.fingerprint }
-                    }
-                    val toScrape = items.filter { it.fingerprint !in existingMetaFps }
-                    if (toScrape.isNotEmpty()) {
-                        app.tmdbScraper.scrapeUnmatched(toScrape, key) { done, total ->
-                            _statusBanner.value = "Scraping $folderPath ($done/$total)..."
-                        }
-                    } else 0
-                } else 0
-                refreshCurrentSourcesMetadataInPlace()
-                showStatus(
-                    "Indexed ${items.size} file(s)" +
-                        if (key.isNotBlank()) ", scraped $scraped with TMDB" else " (add TMDB key in Settings to scrape)",
-                )
-            } finally {
-                scrapeMutex.unlock()
+            } else {
+                indexThenScrape(folderPath, "Indexing \"$folderPath\"...") {
+                    app.sourceRepository.indexFolderRecursive(source, folderId)
+                }
             }
         }
     }

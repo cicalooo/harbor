@@ -90,22 +90,17 @@ class ContentDirectoryClient(
         while (index < totalMatches && pagesFetched < 200) {
             pagesFetched++
             val page = browse(device, objectId, startingIndex = index, requestedCount = pageSize)
-            var addedNew = 0
             for (c in page.containers) {
-                if (seenContainerIds.add(c.id)) {
-                    allContainers += c
-                    addedNew++
-                }
+                if (seenContainerIds.add(c.id)) allContainers += c
             }
             for (it in page.items) {
-                if (seenItemIds.add(it.id)) {
-                    allItems += it
-                    addedNew++
-                }
+                if (seenItemIds.add(it.id)) allItems += it
             }
             totalMatches = page.totalMatches
+            // A page of only photos/music parses to zero videos but still counts: keep paging.
+            // The 200-page cap stops servers that ignore StartingIndex.
             val returned = (page.containers.size + page.items.size).coerceAtLeast(page.numberReturned)
-            if (returned <= 0 || addedNew == 0) break
+            if (returned <= 0) break
             index += returned
         }
 

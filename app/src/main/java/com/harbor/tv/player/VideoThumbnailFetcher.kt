@@ -30,7 +30,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 import java.util.EnumSet
@@ -52,6 +51,7 @@ class VideoThumbnailFetcher(
 
     companion object {
         private val semaphore = Semaphore(permits = 2)
+        private const val EXTRACT_TIMEOUT_NANOS = 8_000_000_000L
         private val failedFingerprints = ConcurrentHashMap.newKeySet<String>()
 
         private fun cacheFileFor(app: HarborApplication, fingerprint: String): File {
@@ -103,12 +103,10 @@ class VideoThumbnailFetcher(
             }
             if (fastHit != null) return@withPermit fastHit
 
-            val result = withTimeoutOrNull(8_000L) {
-                withContext(Dispatchers.IO) {
-                    extractFrameAndCache(cacheFile)
-                }
-            }
-            if (result == null) timedOut = true
+            // Frame extraction blocks and ignores coroutine cancellation, so the SMB reader enforces the deadline
+            val deadlineNanos = System.nanoTime() + EXTRACT_TIMEOUT_NANOS
+            val result = withContext(Dispatchers.IO) { extractFrameAndCache(cacheFile, deadlineNanos) }
+            if (result == null && System.nanoTime() > deadlineNanos) timedOut = true
             result
         }
 
@@ -128,7 +126,7 @@ class VideoThumbnailFetcher(
         )
     }
 
-    private suspend fun extractFrameAndCache(cacheFile: File): Bitmap? {
+    private suspend fun extractFrameAndCache(cacheFile: File, deadlineNanos: Long): Bitmap? {
         val retriever = MediaMetadataRetriever()
         var smbDataSource: SmbMediaDataSource? = null
         return try {
@@ -138,7 +136,7 @@ class VideoThumbnailFetcher(
                     val parsed = SmbClientManager.parseSmbUri(data.uri) ?: return null
                     val (sourceId, relPath) = parsed
                     val source = app.database.mediaSourceDao().getById(sourceId) ?: return null
-                    smbDataSource = SmbMediaDataSource(app.smbClientManager, source, relPath)
+                    smbDataSource = SmbMediaDataSource(app.smbClientManager, source, relPath, deadlineNanos)
                     retriever.setDataSource(smbDataSource)
                 }
                 "http", "https" -> retriever.setDataSource(data.uri, emptyMap())
@@ -193,6 +191,7 @@ class VideoThumbnailFetcher(
         private val smbClientManager: SmbClientManager,
         private val source: MediaSourceEntity,
         private val relativePath: String,
+        private val deadlineNanos: Long,
     ) : MediaDataSource() {
 
         private val lock = Any()
@@ -207,9 +206,7 @@ class VideoThumbnailFetcher(
             smbFile?.let { return it }
             val smbPath = relativePath.replace('/', '\\').trim('\\')
             try {
-                val port = source.port.takeIf { it > 0 } ?: 445
-                val conn = smbClientManager.sharedClient.connect(source.host, port)
-                val authSession = conn.authenticate(smbClientManager.buildAuth(source))
+                val authSession = smbClientManager.openSession(source)
                 session = authSession
                 val diskShare = authSession.connectShare(source.shareName) as DiskShare
                 share = diskShare
@@ -241,6 +238,8 @@ class VideoThumbnailFetcher(
 
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
             if (size <= 0 || position < 0L) return 0
+            // Past the deadline every read reports EOF, so the retriever gives up and frees its permit
+            if (System.nanoTime() > deadlineNanos) return -1
             synchronized(lock) {
                 val file = runCatching { ensureOpen() }.getOrNull() ?: return -1
                 if (totalSize < 0L || position >= totalSize) return -1

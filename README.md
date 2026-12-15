@@ -57,10 +57,10 @@
 |---|---|
 | Android SDK | `minSdk = 28` · `targetSdk = 35` · `compileSdk = 37` (`compileSdkMinor = 2`) |
 | Toolchain | AGP `9.5.2` · Kotlin `2.3.20` · KSP `2.3.14` · Java 17 bytecode target |
-| TV & Compose UI | Compose BOM `2026.11.01` · `tv-material:1.1.0` · `tv-foundation:1.0.0` |
+| TV & Compose UI | Compose BOM `2026.11.01` · `tv-material:1.1.0` |
 | Playback & Codecs | AndroidX Media3 `1.11.1` · NextLib Media3Ext `1.11.1-0.19.0` |
 | Persistence | Room `2.8.5` (SQLite + FTS4, **schema v5**) · DataStore Preferences `1.3.0` |
-| Networking, Web & Images | OkHttp `5.5.1` · Ktor Client & CIO Server `3.6.1` · SMBJ `0.15.0` · Coil `3.6.3` · ZXing Core `3.5.3` |
+| Networking, Web & Images | OkHttp `5.5.1` · Ktor CIO Server `3.6.1` · SMBJ `0.15.0` · Coil `3.6.3` · ZXing Core `3.5.3` |
 | Serialization | `kotlinx-serialization-json:1.13.0` |
 
 ---
@@ -88,7 +88,7 @@ adb -s <TV_IP>:5555 shell am start -n com.harbor.tv/.MainActivity
 
 - [User Guide](docs/USER_GUIDE.md) — Icon sidebar & Hold-Back navigation, Hold Action Menus, Files & Sources browser, Wake-on-LAN, TMDB scraping & QR account ratings, persistent PiP & remote controls, Web Config QR setup, and backups.
 - [Architecture](docs/ARCHITECTURE.md) — Package layout, `HarborDatabase` v5 schema & fingerprinting, UPnP/SMB/USB + WoL pipeline, TMDB ratings/rescrape lock, Media3 + NextLib playback & PiP engine, AV1/DV format sanitization, Web Config server, and TV UI focus/dialog guards.
-- [Build & Deploy Guide](docs/BUILD_AND_DEPLOY.md) — SDK setup, sequential Gradle/KSP build notes, Wireless ADB deployment, release signing (`harbor.keystore`), all 24 test suites (77 tests), and troubleshooting.
+- [Build & Deploy Guide](docs/BUILD_AND_DEPLOY.md) — SDK setup, sequential Gradle/KSP build notes, Wireless ADB deployment, release signing (`harbor.keystore`), all 27 test suites (82 tests), and troubleshooting.
 
 ---
 

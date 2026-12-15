@@ -5,24 +5,9 @@ import com.harbor.tv.data.db.MediaKind
 import com.harbor.tv.data.db.MetadataDao
 import com.harbor.tv.data.db.MetadataEntity
 import com.harbor.tv.util.suspendRunCatching
-import io.ktor.client.HttpClient
-import io.ktor.client.call.body
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.request.delete
-import io.ktor.client.request.get
-import io.ktor.client.request.header
-import io.ktor.client.request.parameter
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
-import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -33,7 +18,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
@@ -57,12 +46,13 @@ data class TmdbAccountSession(
     val username: String,
 )
 
+/** [unmatchedFingerprints]: files TMDB answered for with no match (network errors are not included). */
+data class ScrapeOutcome(val matched: Int, val unmatchedFingerprints: List<String>)
+
 class TmdbScraper(
     private val metadataDaoProvider: () -> MetadataDao,
-    okHttpClient: OkHttpClient? = null,
+    private val http: OkHttpClient,
 ) {
-    constructor(metadataDao: MetadataDao) : this(metadataDaoProvider = { metadataDao })
-
     private val metadataDao: MetadataDao
         get() = metadataDaoProvider()
     companion object {
@@ -105,12 +95,27 @@ class TmdbScraper(
         coerceInputValues = true
     }
 
-    private val client = HttpClient(OkHttp) {
-        if (okHttpClient != null) {
-            engine { preconfigured = okHttpClient }
-        }
-        install(ContentNegotiation) {
-            json(json)
+    private class TmdbResponse(val code: Int, val body: String, val retryAfterSec: Long?)
+
+    private suspend fun send(
+        method: String,
+        url: String,
+        key: String,
+        params: List<Pair<String, Any?>> = emptyList(),
+        jsonBody: JsonObject? = null,
+    ): TmdbResponse = withContext(Dispatchers.IO) {
+        val bearer = key.startsWith("eyJ") || key.length > 48
+        val httpUrl = url.toHttpUrl().newBuilder().apply {
+            if (!bearer) addQueryParameter("api_key", key)
+            for ((name, value) in params) if (value != null) addQueryParameter(name, value.toString())
+        }.build()
+        val request = Request.Builder()
+            .url(httpUrl)
+            .apply { if (bearer) header("Authorization", "Bearer $key") }
+            .method(method, jsonBody?.toString()?.toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { resp ->
+            TmdbResponse(resp.code, resp.body.string(), resp.header("Retry-After")?.toLongOrNull())
         }
     }
 
@@ -123,69 +128,70 @@ class TmdbScraper(
         showCache[key] = details
     }
 
-    private suspend inline fun <reified T> requestJsonOrNull(
+    private suspend inline fun <reified T> getJsonOrNull(
+        url: String,
+        key: String,
+        vararg params: Pair<String, Any?>,
         allow404AsNull: Boolean = false,
-        crossinline request: suspend () -> HttpResponse,
     ): T? {
-        var resp = request()
-        if (resp.status == HttpStatusCode.TooManyRequests) {
-            val retrySec = resp.headers[HttpHeaders.RetryAfter]?.toLongOrNull()?.coerceIn(1L, 5L)
-            delay((retrySec ?: 2L) * 1000L)
-            resp = request()
+        var resp = send("GET", url, key, params.toList())
+        if (resp.code == 429) {
+            delay((resp.retryAfterSec?.coerceIn(1L, 5L) ?: 2L) * 1000L)
+            resp = send("GET", url, key, params.toList())
         }
-        if (allow404AsNull && resp.status == HttpStatusCode.NotFound) {
-            return null
-        }
+        if (allow404AsNull && resp.code == 404) return null
         ensureSuccess(resp)
-        return resp.body<T>()
+        return json.decodeFromString<T>(resp.body)
     }
 
     suspend fun testApiKey(apiKeyOrToken: String): Result<String> = suspendRunCatching {
         val clean = apiKeyOrToken.trim()
         require(clean.isNotBlank()) { "API key is empty" }
-        val resp = client.get("$BASE_URL/configuration") {
-            applyAuth(clean)
-        }
-        if (resp.status != HttpStatusCode.OK) {
-            error("TMDB returned HTTP ${resp.status.value}")
+        val resp = send("GET", "$BASE_URL/configuration", clean)
+        if (resp.code != 200) {
+            error("TMDB returned HTTP ${resp.code}")
         }
         "Connected to TMDB"
+    }
+
+    /** Success(null) means TMDB answered with no match; failure means the lookup itself failed. */
+    private suspend fun lookup(item: MediaItemEntity, key: String): Result<MetadataEntity?> {
+        val parsed = FilenameParser.parse(item.title)
+        val queryTitle = item.parsedTitle.ifBlank { parsed.title }
+        val queryYear = item.parsedYear ?: parsed.year
+        return suspendRunCatching {
+            val meta = if (item.mediaType == MediaKind.EPISODE || parsed.isEpisode) {
+                scrapeEpisode(item, queryTitle, queryYear, key)
+            } else {
+                scrapeMovie(item, queryTitle, queryYear, key)
+            }
+            meta?.let { upsertPreservingCustomFields(it) }
+        }
     }
 
     suspend fun scrapeItem(item: MediaItemEntity, apiKeyOrToken: String): MetadataEntity? {
         val key = apiKeyOrToken.trim()
         if (key.isBlank()) return null
-
-        val parsed = FilenameParser.parse(item.title)
-        val queryTitle = item.parsedTitle.ifBlank { parsed.title }
-        val queryYear = item.parsedYear ?: parsed.year
-
-        return suspendRunCatching {
-            if (item.mediaType == MediaKind.EPISODE || parsed.isEpisode) {
-                scrapeEpisode(item, queryTitle, queryYear, key)
-            } else {
-                scrapeMovie(item, queryTitle, queryYear, key)
-            }
-        }.getOrNull()?.let { meta ->
-            upsertPreservingCustomFields(meta)
-        }
+        return lookup(item, key).getOrNull()
     }
 
     suspend fun scrapeUnmatched(
         items: List<MediaItemEntity>,
         apiKeyOrToken: String,
         onProgress: ((done: Int, total: Int) -> Unit)? = null,
-    ): Int {
-        if (apiKeyOrToken.isBlank()) return 0
-        var count = 0
+    ): ScrapeOutcome {
+        val key = apiKeyOrToken.trim()
+        if (key.isBlank()) return ScrapeOutcome(0, emptyList())
+        var matched = 0
+        val unmatched = mutableListOf<String>()
         items.forEachIndexed { index, item ->
-            if (scrapeItem(item, apiKeyOrToken) != null) {
-                count++
+            lookup(item, key).onSuccess { meta ->
+                if (meta != null) matched++ else unmatched += item.fingerprint
             }
             onProgress?.invoke(index + 1, items.size)
             delay(120) // gentle rate limit on TV
         }
-        return count
+        return ScrapeOutcome(matched, unmatched)
     }
 
     suspend fun searchCandidates(
@@ -199,12 +205,7 @@ class TmdbScraper(
         require(cleanQuery.isNotBlank()) { "Enter a search title" }
         val isTv = mediaType.equals("tv", ignoreCase = true)
         val endpoint = if (isTv) "$BASE_URL/search/tv" else "$BASE_URL/search/movie"
-        val parsed = requestJsonOrNull<TmdbSearchResponse> {
-            client.get(endpoint) {
-                applyAuth(key)
-                parameter("query", cleanQuery)
-            }
-        } ?: TmdbSearchResponse()
+        val parsed = getJsonOrNull<TmdbSearchResponse>(endpoint, key, "query" to cleanQuery) ?: TmdbSearchResponse()
         parsed.results.take(15).map { hit ->
             val rawTitle = if (isTv) hit.name else hit.title
             val rawDate = if (isTv) hit.firstAirDate else hit.releaseDate
@@ -227,12 +228,7 @@ class TmdbScraper(
     ): Result<MetadataEntity> = suspendRunCatching {
         val key = apiKeyOrToken.trim()
         require(key.isNotBlank()) { "Set your TMDB API key in Settings first." }
-        val details = requestJsonOrNull<TmdbMovieDetails> {
-            client.get("$BASE_URL/movie/$tmdbId") {
-                applyAuth(key)
-                parameter("append_to_response", "credits")
-            }
-        } ?: error("TMDB movie not found")
+        val details = getJsonOrNull<TmdbMovieDetails>("$BASE_URL/movie/$tmdbId", key, "append_to_response" to "credits") ?: error("TMDB movie not found")
         val fresh = details.toMetadataEntity(
             fingerprint = item.fingerprint,
             fallbackTitle = item.parsedTitle.ifBlank { item.title },
@@ -249,22 +245,13 @@ class TmdbScraper(
     ): Result<Int> = suspendRunCatching {
         val key = apiKeyOrToken.trim()
         require(key.isNotBlank()) { "Set your TMDB API key in Settings first." }
-        val show = requestJsonOrNull<TmdbTvDetails> {
-            client.get("$BASE_URL/tv/$showTmdbId") {
-                applyAuth(key)
-                parameter("append_to_response", "credits")
-            }
-        } ?: error("TMDB show not found")
+        val show = getJsonOrNull<TmdbTvDetails>("$BASE_URL/tv/$showTmdbId", key, "append_to_response" to "credits") ?: error("TMDB show not found")
         var updated = 0
         episodes.forEachIndexed { idx, ep ->
             val season = ep.seasonNumber ?: 1
             val episode = ep.episodeNumber ?: 1
             val epDetails = suspendRunCatching {
-                requestJsonOrNull<TmdbEpisodeDetails>(allow404AsNull = true) {
-                    client.get("$BASE_URL/tv/${show.id}/season/$season/episode/$episode") {
-                        applyAuth(key)
-                    }
-                }
+                getJsonOrNull<TmdbEpisodeDetails>("$BASE_URL/tv/${show.id}/season/$season/episode/$episode", key, allow404AsNull = true)
             }.getOrNull()
             val fresh = show.toEpisodeMetadataEntity(
                 item = ep,
@@ -289,21 +276,10 @@ class TmdbScraper(
         val cleanTitle = showTitle.trim()
         if (key.isBlank() || cleanTitle.isBlank()) return null
         return suspendRunCatching {
-            val searchWithYear = requestJsonOrNull<TmdbSearchResponse> {
-                client.get("$BASE_URL/search/tv") {
-                    applyAuth(key)
-                    parameter("query", cleanTitle)
-                    if (year != null) parameter("first_air_date_year", year)
-                }
-            }
+            val searchWithYear = getJsonOrNull<TmdbSearchResponse>("$BASE_URL/search/tv", key, "query" to cleanTitle, "first_air_date_year" to year)
             val hit = searchWithYear?.results?.firstOrNull()
                 ?: if (year != null) {
-                    requestJsonOrNull<TmdbSearchResponse> {
-                        client.get("$BASE_URL/search/tv") {
-                            applyAuth(key)
-                            parameter("query", cleanTitle)
-                        }
-                    }?.results?.firstOrNull()
+                    getJsonOrNull<TmdbSearchResponse>("$BASE_URL/search/tv", key, "query" to cleanTitle)?.results?.firstOrNull()
                 } else {
                     null
                 }
@@ -314,11 +290,9 @@ class TmdbScraper(
     suspend fun createAuthToken(apiKeyOrToken: String): Result<TmdbAuthToken> = suspendRunCatching {
         val key = apiKeyOrToken.trim()
         require(key.isNotBlank()) { "Set your TMDB API key in Settings first." }
-        val resp = client.get("$BASE_URL/authentication/token/new") {
-            applyAuth(key)
-        }
+        val resp = send("GET", "$BASE_URL/authentication/token/new", key)
         ensureSuccess(resp)
-        val body = resp.body<TmdbTokenResponse>()
+        val body = json.decodeFromString<TmdbTokenResponse>(resp.body)
         require(body.success && body.requestToken.isNotBlank()) {
             "TMDB did not return a request token"
         }
@@ -331,22 +305,20 @@ class TmdbScraper(
     suspend fun completeAuthSession(requestToken: String, apiKeyOrToken: String): Result<TmdbAccountSession> = suspendRunCatching {
         val key = apiKeyOrToken.trim()
         require(key.isNotBlank()) { "Set your TMDB API key in Settings first." }
-        val resp = client.post("$BASE_URL/authentication/session/new") {
-            applyAuth(key)
-            contentType(ContentType.Application.Json)
-            setBody(buildJsonObject { put("request_token", requestToken) })
-        }
+        val resp = send(
+            "POST",
+            "$BASE_URL/authentication/session/new",
+            key,
+            jsonBody = buildJsonObject { put("request_token", requestToken) },
+        )
         ensureSuccess(resp)
-        val sessionBody = resp.body<TmdbSessionResponse>()
+        val sessionBody = json.decodeFromString<TmdbSessionResponse>(resp.body)
         require(sessionBody.success && sessionBody.sessionId.isNotBlank()) {
             "Token not approved yet. Open the QR link and click Approve first."
         }
-        val acctResp = client.get("$BASE_URL/account") {
-            applyAuth(key)
-            parameter("session_id", sessionBody.sessionId)
-        }
+        val acctResp = send("GET", "$BASE_URL/account", key, listOf("session_id" to sessionBody.sessionId))
         ensureSuccess(acctResp)
-        val acct = acctResp.body<TmdbAccountDetails>()
+        val acct = json.decodeFromString<TmdbAccountDetails>(acctResp.body)
         TmdbAccountSession(
             sessionId = sessionBody.sessionId,
             username = acct.username.ifBlank { acct.name }.ifBlank { "TMDB Account" },
@@ -356,11 +328,12 @@ class TmdbScraper(
     suspend fun deleteSession(sessionId: String, apiKeyOrToken: String): Result<Unit> = suspendRunCatching {
         val key = apiKeyOrToken.trim()
         if (key.isBlank() || sessionId.isBlank()) return@suspendRunCatching
-        val resp = client.delete("$BASE_URL/authentication/session") {
-            applyAuth(key)
-            contentType(ContentType.Application.Json)
-            setBody(buildJsonObject { put("session_id", sessionId) })
-        }
+        val resp = send(
+            "DELETE",
+            "$BASE_URL/authentication/session",
+            key,
+            jsonBody = buildJsonObject { put("session_id", sessionId) },
+        )
         ensureSuccess(resp)
     }
 
@@ -421,12 +394,7 @@ class TmdbScraper(
     ): Result<Float?> = suspendRunCatching {
         val key = apiKeyOrToken.trim()
         require(key.isNotBlank() && sessionId.isNotBlank()) { "Not signed into TMDB account" }
-        val state = requestJsonOrNull<TmdbAccountStateResponse> {
-            client.get(url) {
-                applyAuth(key)
-                parameter("session_id", sessionId)
-            }
-        } ?: TmdbAccountStateResponse()
+        val state = getJsonOrNull<TmdbAccountStateResponse>(url, key, "session_id" to sessionId) ?: TmdbAccountStateResponse()
         parseAccountStateRating(state.rated)
     }
 
@@ -440,12 +408,7 @@ class TmdbScraper(
         require(key.isNotBlank()) { "Set your TMDB API key in Settings first." }
         require(sessionId.isNotBlank()) { "Sign in to TMDB first." }
         val normalized = normalizeTmdbRating(value)
-        val resp = client.post(url) {
-            applyAuth(key)
-            parameter("session_id", sessionId)
-            contentType(ContentType.Application.Json)
-            setBody(buildJsonObject { put("value", normalized) })
-        }
+        val resp = send("POST", url, key, listOf("session_id" to sessionId), buildJsonObject { put("value", normalized) })
         ensureSuccess(resp)
     }
 
@@ -457,18 +420,14 @@ class TmdbScraper(
         val key = apiKeyOrToken.trim()
         require(key.isNotBlank()) { "Set your TMDB API key in Settings first." }
         require(sessionId.isNotBlank()) { "Sign in to TMDB first." }
-        val resp = client.delete(url) {
-            applyAuth(key)
-            parameter("session_id", sessionId)
-        }
+        val resp = send("DELETE", url, key, listOf("session_id" to sessionId))
         ensureSuccess(resp)
     }
 
-    private suspend fun ensureSuccess(resp: HttpResponse) {
-        if (resp.status.value in 200..299) return
-        val raw = suspendRunCatching { resp.bodyAsText() }.getOrDefault("")
-        val apiMsg = runCatching { json.decodeFromString<TmdbStatusResponse>(raw).statusMessage }.getOrNull()
-        error(apiMsg?.ifBlank { null } ?: "TMDB returned HTTP ${resp.status.value}")
+    private fun ensureSuccess(resp: TmdbResponse) {
+        if (resp.code in 200..299) return
+        val apiMsg = runCatching { json.decodeFromString<TmdbStatusResponse>(resp.body).statusMessage }.getOrNull()
+        error(apiMsg?.ifBlank { null } ?: "TMDB returned HTTP ${resp.code}")
     }
 
     private suspend fun upsertPreservingCustomFields(meta: MetadataEntity): MetadataEntity {
@@ -484,32 +443,16 @@ class TmdbScraper(
         year: Int?,
         key: String,
     ): MetadataEntity? {
-        val searchWithYear = requestJsonOrNull<TmdbSearchResponse> {
-            client.get("$BASE_URL/search/movie") {
-                applyAuth(key)
-                parameter("query", title)
-                if (year != null) parameter("year", year)
-            }
-        }
+        val searchWithYear = getJsonOrNull<TmdbSearchResponse>("$BASE_URL/search/movie", key, "query" to title, "year" to year)
 
         val hit = searchWithYear?.results?.firstOrNull()
             ?: if (year != null) {
-                requestJsonOrNull<TmdbSearchResponse> {
-                    client.get("$BASE_URL/search/movie") {
-                        applyAuth(key)
-                        parameter("query", title)
-                    }
-                }?.results?.firstOrNull()
+                getJsonOrNull<TmdbSearchResponse>("$BASE_URL/search/movie", key, "query" to title)?.results?.firstOrNull()
             } else {
                 null
             }
             ?: return null
-        val details = requestJsonOrNull<TmdbMovieDetails>(allow404AsNull = true) {
-            client.get("$BASE_URL/movie/${hit.id}") {
-                applyAuth(key)
-                parameter("append_to_response", "credits")
-            }
-        } ?: return null
+        val details = getJsonOrNull<TmdbMovieDetails>("$BASE_URL/movie/${hit.id}", key, "append_to_response" to "credits", allow404AsNull = true) ?: return null
 
         return details.toMetadataEntity(
             fingerprint = item.fingerprint,
@@ -528,33 +471,17 @@ class TmdbScraper(
         if (cleanShowTitle.isBlank()) return null
         val cacheKey = "${cleanShowTitle.lowercase()}_${year ?: 0}"
         val show = showCache[cacheKey] ?: run {
-            val searchWithYear = requestJsonOrNull<TmdbSearchResponse> {
-                client.get("$BASE_URL/search/tv") {
-                    applyAuth(key)
-                    parameter("query", cleanShowTitle)
-                    if (year != null) parameter("first_air_date_year", year)
-                }
-            }
+            val searchWithYear = getJsonOrNull<TmdbSearchResponse>("$BASE_URL/search/tv", key, "query" to cleanShowTitle, "first_air_date_year" to year)
 
             val hit = searchWithYear?.results?.firstOrNull()
                 ?: if (year != null) {
-                    requestJsonOrNull<TmdbSearchResponse> {
-                        client.get("$BASE_URL/search/tv") {
-                            applyAuth(key)
-                            parameter("query", cleanShowTitle)
-                        }
-                    }?.results?.firstOrNull()
+                    getJsonOrNull<TmdbSearchResponse>("$BASE_URL/search/tv", key, "query" to cleanShowTitle)?.results?.firstOrNull()
                 } else {
                     null
                 }
                 ?: return@run null
 
-            requestJsonOrNull<TmdbTvDetails>(allow404AsNull = true) {
-                client.get("$BASE_URL/tv/${hit.id}") {
-                    applyAuth(key)
-                    parameter("append_to_response", "credits")
-                }
-            }?.also { fetched ->
+            getJsonOrNull<TmdbTvDetails>("$BASE_URL/tv/${hit.id}", key, "append_to_response" to "credits", allow404AsNull = true)?.also { fetched ->
                 putShowCache(cacheKey, fetched)
             }
         } ?: return null
@@ -562,11 +489,7 @@ class TmdbScraper(
         val season = item.seasonNumber ?: 1
         val episode = item.episodeNumber ?: 1
         val epDetails = suspendRunCatching {
-            requestJsonOrNull<TmdbEpisodeDetails>(allow404AsNull = true) {
-                client.get("$BASE_URL/tv/${show.id}/season/$season/episode/$episode") {
-                    applyAuth(key)
-                }
-            }
+            getJsonOrNull<TmdbEpisodeDetails>("$BASE_URL/tv/${show.id}/season/$season/episode/$episode", key, allow404AsNull = true)
         }.getOrNull()
 
         return show.toEpisodeMetadataEntity(
@@ -622,14 +545,6 @@ class TmdbScraper(
         showBackdropUrl = backdropPath?.let { "$IMG_BACKDROP$it" }.orEmpty(),
         scrapedAtEpoch = System.currentTimeMillis(),
     )
-
-    private fun io.ktor.client.request.HttpRequestBuilder.applyAuth(keyOrToken: String) {
-        if (keyOrToken.startsWith("eyJ") || keyOrToken.length > 48) {
-            header("Authorization", "Bearer $keyOrToken")
-        } else {
-            parameter("api_key", keyOrToken)
-        }
-    }
 
     @Serializable
     private data class TmdbSearchResponse(

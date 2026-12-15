@@ -39,6 +39,14 @@ class FilenameParserTest {
     }
 
     @Test
+    fun showKeyKeepsNonLatinTitlesApart() {
+        // An ASCII-only key made every non-Latin show "" and dropped it from TV Shows
+        assertEquals("進撃の巨人", FilenameParser.parse("進撃の巨人 S01E01.mkv").showKey)
+        assertEquals("кухня", FilenameParser.showKeyOf("Кухня"))
+        assertEquals("dark-matter", FilenameParser.showKeyOf("Dark Matter!"))
+    }
+
+    @Test
     fun parsesMultiEpisodeAndAv1Hdr10Plus() {
         val parsed = FilenameParser.parse(
             "Foundation (2021) - S01E01E02 - The Emperor's Peace 2160p AV1 HDR10+ TrueHD Atmos.mkv",

@@ -23,16 +23,33 @@ import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Method
+import java.lang.reflect.ParameterizedType
 import java.lang.reflect.Proxy
+import java.lang.reflect.WildcardType
 import java.nio.file.Files
+import kotlin.coroutines.Continuation
 
 class SourceRepositoryBrowseTest {
+
+    /** Kotlin suspend funs return Object to Java; their real type is the Continuation parameter's. */
+    private fun returnsList(method: Method): Boolean {
+        if (List::class.java.isAssignableFrom(method.returnType)) return true
+        val continuation = method.genericParameterTypes.lastOrNull() as? ParameterizedType ?: return false
+        if (continuation.rawType != Continuation::class.java) return false
+        val arg = continuation.actualTypeArguments[0]
+        val type = (arg as? WildcardType)?.lowerBounds?.firstOrNull() ?: arg
+        return ((type as? ParameterizedType)?.rawType ?: type) == List::class.java
+    }
+
+    /** Unhandled DAO calls: empty list for list queries (real Room never returns null there), else null. */
+    private fun defaultAnswer(method: Method): Any? = if (returnsList(method)) emptyList<Any>() else null
 
     @Suppress("UNCHECKED_CAST")
     private inline fun <reified T> noopProxy(): T = Proxy.newProxyInstance(
         T::class.java.classLoader,
         arrayOf(T::class.java),
-    ) { _, _, _ -> null } as T
+    ) { _, method, _ -> defaultAnswer(method) } as T
 
     @Test
     fun browseFolder_doesNotPersistByDefault_butIndexesWhenPersistTrue() = runTest {
@@ -57,7 +74,7 @@ class SourceRepositoryBrowseTest {
                         Unit
                     }
                     "getWithDetailsByFingerprint" -> null
-                    else -> null
+                    else -> defaultAnswer(method)
                 }
             } as MediaItemDao
 
@@ -66,18 +83,16 @@ class SourceRepositoryBrowseTest {
             val sourceDao = Proxy.newProxyInstance(
                 MediaSourceDao::class.java.classLoader,
                 arrayOf(MediaSourceDao::class.java),
-            ) { _, method, _ ->
-                if (method.name == "getById") null else null
-            } as MediaSourceDao
+            ) { _, method, _ -> defaultAnswer(method) } as MediaSourceDao
 
             val metadataDao = Proxy.newProxyInstance(
                 MetadataDao::class.java.classLoader,
                 arrayOf(MetadataDao::class.java),
             ) { _, method, args ->
-                if (method.name == "getByFingerprint") {
-                    MetadataEntity(fingerprint = args[0] as String, title = "Blade Runner")
+                if (method.name == "getByFingerprints") {
+                    (args[0] as List<*>).map { MetadataEntity(fingerprint = it as String, title = "Blade Runner") }
                 } else {
-                    null
+                    defaultAnswer(method)
                 }
             } as MetadataDao
 
@@ -85,19 +100,17 @@ class SourceRepositoryBrowseTest {
                 PlaybackStateDao::class.java.classLoader,
                 arrayOf(PlaybackStateDao::class.java),
             ) { _, method, args ->
-                if (method.name == "getByFingerprint") {
-                    PlaybackStateEntity(fingerprint = args[0] as String, positionMs = 42_000L)
+                if (method.name == "getByFingerprints") {
+                    (args[0] as List<*>).map { PlaybackStateEntity(fingerprint = it as String, positionMs = 42_000L) }
                 } else {
-                    null
+                    defaultAnswer(method)
                 }
             } as PlaybackStateDao
 
             val excludedDao = Proxy.newProxyInstance(
                 ExcludedLibraryItemDao::class.java.classLoader,
                 arrayOf(ExcludedLibraryItemDao::class.java),
-            ) { _, method, _ ->
-                if (method.name == "getAll") emptyList<com.harbor.tv.data.db.ExcludedLibraryItemEntity>() else null
-            } as ExcludedLibraryItemDao
+            ) { _, method, _ -> defaultAnswer(method) } as ExcludedLibraryItemDao
 
             val okHttp = OkHttpClient()
             val repo = SourceRepository(

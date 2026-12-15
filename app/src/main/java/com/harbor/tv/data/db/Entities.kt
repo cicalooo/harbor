@@ -131,6 +131,8 @@ data class MediaItemEntity(
     val sidecarSubtitlesJson: String = "[]",
     val dateAddedEpoch: Long = 0L,
     val relativePath: String = "",
+    // Last time TMDB was asked about this file; lets "Scan all" skip files that never match.
+    val scrapeAttemptEpoch: Long = 0L,
 )
 
 @Fts4(contentEntity = MediaItemEntity::class)
@@ -259,6 +261,14 @@ data class MediaItemWithDetails(
             !metadata?.title.isNullOrBlank() -> metadata.title
             item.parsedTitle.isNotBlank() -> item.parsedTitle
             else -> item.title
+        }
+
+    /** "1x03"-style tag for episodes with a known episode number, else null. */
+    val episodeTag: String?
+        get() {
+            if (item.mediaType != MediaKind.EPISODE) return null
+            val episode = item.episodeNumber ?: return null
+            return "${item.seasonNumber ?: 1}x${episode.toString().padStart(2, '0')}"
         }
 
     val effectiveShowTitle: String

@@ -22,7 +22,7 @@ class DatabaseBackupManager(
     companion object {
         private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
         private val REQUIRED_TABLES = setOf("media_sources", "media_items", "metadata")
-        private const val MAX_SUPPORTED_SCHEMA_VERSION = 5
+        private const val MAX_SUPPORTED_SCHEMA_VERSION = HarborDatabase.SCHEMA_VERSION
 
         fun defaultBackupFilename(): String {
             val fmt = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US)

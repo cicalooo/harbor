@@ -78,9 +78,11 @@ fun TvShowsScreen(
 ) {
     val shows by viewModel.shows.collectAsState()
     val settings by viewModel.settings.collectAsState()
-    var selectedShowKey by remember { mutableStateOf<String?>(null) }
+    // A Home series card opens its show directly
+    val openedFromHome = remember { viewModel.consumePendingShowKey() }
+    var selectedShowKey by remember { mutableStateOf(openedFromHome) }
     var wasInShowDetail by remember { mutableStateOf(false) }
-    var lastFocusedShowKey by remember { mutableStateOf<String?>(null) }
+    var lastFocusedShowKey by remember { mutableStateOf(openedFromHome) }
     val showGridActions = rememberLibraryActionState()
 
     val showsGridState = rememberLazyGridState()

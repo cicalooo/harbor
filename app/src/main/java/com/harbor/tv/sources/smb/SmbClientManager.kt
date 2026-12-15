@@ -6,10 +6,12 @@ import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.mssmb2.SMB2CreateDisposition
 import com.hierynomus.mssmb2.SMB2ShareAccess
+import com.hierynomus.mssmb2.SMBApiException
 import com.hierynomus.protocol.commons.EnumWithValue
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
+import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,16 +35,12 @@ class SmbClientManager {
         .build()
 
     /**
-     * Shared SMBClient for short-lived metadata/browsing/thumbnail operations.
-     * Reuses SMBJ's internal thread pool and per-host Connection cache instead of allocating
-     * a fresh client & thread pool on every directory listing.
+     * Shared SMBClient for browsing, thumbnails and streaming. Reuses SMBJ's thread pool and
+     * per-host Connection cache instead of a fresh client, TCP connection and login per operation.
      */
-    val sharedClient: SMBClient by lazy { SMBClient(config) }
+    private val sharedClient: SMBClient by lazy { SMBClient(config) }
 
-    /** Dedicated SMBClient for long-running video streaming sessions (`SmbDataSource`). */
-    fun createClient(): SMBClient = SMBClient(config)
-
-    fun buildAuth(source: MediaSourceEntity): AuthenticationContext {
+    private fun buildAuth(source: MediaSourceEntity): AuthenticationContext {
         return if (source.username.isBlank()) {
             AuthenticationContext.anonymous()
         } else {
@@ -54,27 +52,31 @@ class SmbClientManager {
         }
     }
 
-    private inline fun <T> withDiskShare(source: MediaSourceEntity, block: (DiskShare) -> T): T {
-        val port = source.port.takeIf { it > 0 } ?: 445
-        val auth = buildAuth(source)
-        var lastError: Throwable? = null
-        // Retry once if a pooled Connection went stale (e.g. NAS slept or closed idle socket)
-        repeat(2) { attempt ->
-            try {
-                val conn = sharedClient.connect(source.host, port)
-                return conn.authenticate(auth).use { session ->
-                    (session.connectShare(source.shareName) as DiskShare).use { share ->
-                        block(share)
-                    }
-                }
-            } catch (t: Throwable) {
-                lastError = t
-                if (attempt == 0) {
-                    runCatching { sharedClient.connect(source.host, port).close(true) }
-                }
-            }
+    private fun MediaSourceEntity.smbPort(): Int = port.takeIf { it > 0 } ?: 445
+
+    /** Runs [block], retrying once on a fresh connection if the pooled one went stale (NAS slept, idle socket closed). */
+    private fun <T> withStaleRetry(source: MediaSourceEntity, block: () -> T): T {
+        try {
+            return block()
+        } catch (t: Throwable) {
+            // Server answers (not found, access denied, already exists) and our own checks are final.
+            // Retrying cannot help, and force-closing would break every other task on this connection.
+            if (t is SMBApiException || t is IllegalStateException) throw t
+            runCatching { sharedClient.connect(source.host, source.smbPort()).close(true) }
         }
-        throw lastError ?: IllegalStateException("SMB share operation failed")
+        return block()
+    }
+
+    /** Authenticated session on the shared pooled connection. The caller closes it; the connection stays pooled. */
+    fun openSession(source: MediaSourceEntity): Session = withStaleRetry(source) { login(source) }
+
+    private fun login(source: MediaSourceEntity): Session =
+        sharedClient.connect(source.host, source.smbPort()).authenticate(buildAuth(source))
+
+    private fun <T> withDiskShare(source: MediaSourceEntity, block: (DiskShare) -> T): T = withStaleRetry(source) {
+        login(source).use { session ->
+            (session.connectShare(source.shareName) as DiskShare).use(block)
+        }
     }
 
     suspend fun testConnection(source: MediaSourceEntity): Result<List<SmbEntry>> =
