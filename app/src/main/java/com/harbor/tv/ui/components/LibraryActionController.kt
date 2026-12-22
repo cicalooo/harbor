@@ -569,7 +569,7 @@ fun LibraryActionHost(
             is RemoveConfirmTarget.LibraryItem -> {
                 ConfirmActionDialog(
                     title = "Remove from Library?",
-                    message = "\"${target.item.displayTitle}\" will be removed from Harbor's library and skipped on future scans (the file on your server/drive is NOT deleted). You can restore it in Settings -> Library & Folders.",
+                    message = "\"${target.item.displayTitle}\" will be removed from Harbor's library and skipped on future scans (the file on your server/drive is NOT deleted). You can restore it in Settings -> Library.",
                     confirmLabel = "Remove",
                     destructive = true,
                     defaultFocusCancel = false,

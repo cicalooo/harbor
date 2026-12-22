@@ -2,6 +2,18 @@
 
 Harbor is structured as a single-module Android TV Jetpack Compose application (`app/`) centered around `HarborApplication` service singletons, a Room SQLite + FTS4 persistence layer keyed by content fingerprints, and a Media3 + NextLib playback pipeline.
 
+### Tech Stack
+
+| Component | Version / Detail |
+|---|---|
+| Android SDK | `minSdk = 28` · `targetSdk = 35` · `compileSdk = 37` (`compileSdkMinor = 2`) |
+| Toolchain | AGP `9.5.2` · Kotlin `2.3.20` · KSP `2.3.14` · Java 17 bytecode target |
+| TV & Compose UI | Compose BOM `2026.11.01` · `tv-material:1.1.0` |
+| Playback & Codecs | AndroidX Media3 `1.11.1` · NextLib Media3Ext `1.11.1-0.19.0` |
+| Persistence | Room `2.8.5` (SQLite + FTS4, schema v7) · DataStore Preferences `1.3.0` |
+| Networking, Web & Images | OkHttp `5.5.1` · Ktor CIO Server `3.6.1` · SMBJ `0.15.0` · Coil `3.6.3` · ZXing Core `3.5.3` |
+| Serialization | `kotlinx-serialization-json:1.13.0` |
+
 ---
 
 ## 1. Package Layout
@@ -16,11 +28,15 @@ app/src/main/java/com/harbor/tv/
 │   ├── db/
 │   │   ├── Entities.kt           # Room entities, ViewMode, FileBrowserViewMode, SortOrder
 │   │   ├── Daos.kt               # Flow/suspend queries, sanitized FTS4+LIKE search, atomic view prefs
-│   │   └── HarborDatabase.kt     # RoomDatabase (v5), MIGRATION_1_2..4_5, live dbEpoch StateFlow
+│   │   └── HarborDatabase.kt     # RoomDatabase (v7), MIGRATION_1_2..6_7, live dbEpoch StateFlow
 │   ├── fingerprint/
 │   │   └── MediaFingerprint.kt   # Deterministic SHA-256 identity across UPnP/SMB/USB
-│   └── settings/
-│       └── SettingsRepository.kt # DataStore Preferences (IOException-safe), RatingDisplayMode & AppSettings
+│   ├── settings/
+│   │   └── SettingsRepository.kt # DataStore Preferences (IOException-safe), AppSettings, allow-list of synced settings
+│   └── sync/
+│       ├── BeaconSync.kt         # Sync between TVs: when to sync, applying changes, sync_base bookkeeping
+│       ├── BeaconSyncClient.kt   # HTTP client for Beacon's /admin/api/sync
+│       └── SyncRecords.kt        # Record formats & planSync, the pure three-way merge
 ├── metadata/
 │   ├── FilenameParser.kt         # Release title, plausible year, SxxExx, codec, resolution, HDR parser
 │   └── TmdbScraper.kt            # OkHttp TMDB v3/v4 client, bounded showCache, 429 retry, QR auth & ratings
@@ -62,8 +78,10 @@ app/src/main/java/com/harbor/tv/
 │   │   ├── Dialogs.kt            # AddSourcePickerDialog, ManageSourcesDialog, Detail, MarkFolder
 │   │   ├── FileBrowserViews.kt   # Compact File Browser views (List, Details, Tiles) + helpers
 │   │   ├── FocusNavigation.kt    # Edge containment, frame-synced focus retry & DialogSelectKeyGate
+│   │   ├── HarborChrome.kt       # Ambient backdrop, page-enter motion, row scroll hint, hint pill
 │   │   ├── HoldActionDialogs.kt  # HoldActionMenuDialog, Rescrape, Rename, QR Sign-In, Rating UI
 │   │   ├── LibraryActionController.kt # Shared Library & SMB Hold Menu/Dialog coordinator
+│   │   ├── LibraryHeader.kt      # Icon header & filter dialog shared by Movies and TV Shows
 │   │   ├── MediaViewModes.kt     # Poster Grid, Wide Grid, Detailed List, Compact Wall + ratings
 │   │   └── QrCodeView.kt         # ZXing Core QR bitmap Compose view for Web Config & TMDB Auth
 │   ├── screens/
@@ -72,7 +90,7 @@ app/src/main/java/com/harbor/tv/
 │   │   ├── TvShowsScreen.kt
 │   │   ├── PlaylistsScreen.kt
 │   │   ├── SourcesScreen.kt      # Two-pane Files & Sources browser + stable focus management
-│   │   └── SettingsScreen.kt     # Split Library & Metadata categories, Backup & Web Config host
+│   │   └── SettingsScreen.kt     # Category tiles, full-width category pages with a help panel, Web Config host
 │   └── theme/
 │       └── HarborTheme.kt        # Dark TV palette, LocalHarborPalette, HDR-safe colors, typography
 ├── util/
@@ -97,9 +115,9 @@ app/src/main/java/com/harbor/tv/
 
 ## 3. Database Schema, Library Isolation & Content Fingerprinting
 
-### Room Schema (`HarborDatabase` — Version 5)
+### Room Schema (`HarborDatabase` — Version 7)
 
-Schemas are exported to `app/schemas/com.harbor.tv.data.db.HarborDatabase/` (`1.json` through `5.json`).
+Schemas are exported to `app/schemas/com.harbor.tv.data.db.HarborDatabase/` (`1.json` through `7.json`).
 
 | Table | Entity | Primary Key / Notes |
 |---|---|---|
@@ -114,6 +132,15 @@ Schemas are exported to `app/schemas/com.harbor.tv.data.db.HarborDatabase/` (`1.
 | `library_folders` | `LibraryFolderEntity` | `(sourceId, folderId)` added in **`MIGRATION_1_2`**; stores `contentType` (`MOVIES`, `TV_SHOWS`, `AUTO`), `folderPath`, `lastScannedEpoch` |
 | `track_rule_overrides` | `TrackRuleOverrideEntity` | `scopeKey` added in **`MIGRATION_3_4`**; per-item/show audio/subtitle language & offset rules |
 | `excluded_library_items` | `ExcludedLibraryItemEntity` | `fingerprint` added in **`MIGRATION_4_5`**; indexed by `(sourceId, relativePath)` to exclude user-removed items from future scans |
+
+| `sync_base` | `SyncBaseEntity` | `(kind, key)` added in **`MIGRATION_6_7`**; the value each shared record had when this TV and Beacon last agreed, plus a `_cursor` row (server, epoch, revision) |
+
+### Sync Between TVs (`BeaconSync`)
+
+- Beacon stores opaque JSON records, each with a revision. A TV pulls everything after its last revision, merges, and pushes; Beacon refuses the push (`409`) if another TV wrote in between, and the TV pulls and merges again.
+- `planSync` compares local, `sync_base` and remote values, so it knows which side changed without trusting any TV's clock. If both changed, the most recently played wins for watch history and the local value wins for the rest. With no `sync_base` entry (a TV joining), the shared value wins.
+- Deleting a source clears `sync_base` in the same transaction. Otherwise the history and playlist entries removed with it would be deleted on every TV.
+- A new setting is not synced until it is added to the allow-list in `SettingsRepository`.
 
 ### Scraped-Only Library Isolation, Search & Live Backup/Restore
 
@@ -185,7 +212,9 @@ Extension stripping is restricted to real media/subtitle extensions so dotted ti
   - Feeds both HTTP (`TransferListener`) and SMB (`onNetworkBytesRead`) socket bytes into **`BufferHealthTracker`** (sampling rolling Mbps history every 500 ms for Nerd Stats' `BufferSparkline`), and builds contextual queues (`HarborViewModel.buildContextualPlaybackRequest`) so OSD Prev/Next works from folders, shows, or playlists.
 - **Persistent In-App PiP & Navigation (`PersistentPlayerLayer` & `NavigationPolicy`)**:
   - `HarborApp` owns a single `PlayerSurface` inside `PersistentPlayerLayer`, animating smoothly between `FULLSCREEN` and a `320×180dp` `FIT`-aspect `PIP` overlay above a `60.dp` icon-only sidebar (`Home`, `Movies`, `TV Shows`, `Playlists`, `Files & Sources`, `Settings`, `Exit`) without tearing down `SurfaceView` or re-triggering AFR mode switches, while forwarding `KEYCODE_MEDIA_*` remote transport keys during PiP.
-  - `NavigationPolicy.kt` handles `Hold Back` (focus rail or exit app cleanly from `Home`/rail) vs short `Back` (expand PiP, step up nested menus, return to `Home`, or show `"Hold Back to exit"`).
+  - Highlighting a rail item shows its page after a short pause while focus stays on the rail. Pages still request focus as they load, so a guard around the content refuses it until the user presses Right or OK.
+  - `HarborApp` consumes every Back key event and calls the back dispatcher itself: Compose maps Back to "leave this focus group" and would otherwise swallow it.
+  - `NavigationPolicy.kt` handles `Hold Back` (go `Home`, or exit from `Home`) vs short `Back` (expand PiP, step up nested menus, return to `Home`, or show `"Hold Back to exit"`).
 - **Hold Action Menus, Focus Containment & Input Guards (`HoldActionDialogs`, `LibraryActionController`, `FocusNavigation`)**:
   - `HoldActionDialogs.kt` and `LibraryActionController.kt` provide shared TV-clamped dialogs (`HoldActionMenuDialog`, `RescrapeMatchDialog`, `RenameItemDialog`, `TmdbAccountSignInDialog`, `TmdbRatingDialog`, `ConfirmActionDialog`, and `RatingBadgePill`) wired across Library, TV Shows, Playlists, Sources, and Settings, with live Room observation inside `MediaDetailDialog` and focus recovery when lists become empty.
   - `DialogSelectKeyGate` (`Modifier.guardDialogSelectKeyUp`) intercepts held select key repeats (`repeatCount > 0`) and unpaired `KeyUp` events on dialog roots and player side drawers so releasing OK after triggering `onLongClick` on an `androidx.tv.material3.Surface`/`Card` does not immediately invoke item #0's `onClick`.
@@ -195,7 +224,7 @@ Extension stripping is restricted to real media/subtitle extensions so dotted ti
 
 ## 7. On-Demand Web Config (`WebConfigServer`)
 
-- Opening **Settings → Web Config** launches **`WebConfigServer`** (Ktor `CIO`, first free port in **`8080..8089`**, mutex-serialized start/stop with 250ms UI debounce) bound to the TV's LAN IPv4 address with a `SecureRandom` 6-digit session PIN (`/?token=<pin>`), constant-time PIN check, failed-attempt rate limiting, and same-origin `POST` verification.
+- Opening **Settings → Web Config** launches **`WebConfigServer`** (Ktor `CIO`, first free port in **`8080..8089`**, mutex-serialized start/stop) bound to the TV's LAN IPv4 address with a `SecureRandom` 6-digit session PIN (`/?token=<pin>`), constant-time PIN check, failed-attempt rate limiting, and same-origin `POST` verification.
 - `QrCodeView` renders the URL as a scannable QR code via `com.google.zxing:core`.
 - Browser forms post updates directly to `SettingsRepository` and `HarborDatabase` for **TMDB API Key**, **SMB Share (with WoL MAC)**, **UPnP Server URL**, and **Playlist creation**.
 - Leaving the Web Config pane triggers `DisposableEffect.onDispose { webConfigServer.stop() }`, keeping no background HTTP server running during normal TV usage.

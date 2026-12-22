@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +84,14 @@ fun formatDuration(ms: Long): String {
     else String.format(Locale.US, "%02d:%02d", m, s)
 }
 
+val ViewMode.icon: ImageVector
+    get() = when (this) {
+        ViewMode.POSTER_GRID -> Icons.Default.GridView
+        ViewMode.WIDE_GRID -> Icons.Default.ViewModule
+        ViewMode.DETAILED_LIST -> Icons.AutoMirrored.Filled.List
+        ViewMode.COMPACT_WALL -> Icons.Default.ViewComfy
+    }
+
 @Composable
 fun ViewModeSwitcherButton(
     currentMode: ViewMode,
@@ -90,17 +99,11 @@ fun ViewModeSwitcherButton(
     modifier: Modifier = Modifier,
 ) {
     val nextMode = ViewMode.entries[(currentMode.ordinal + 1) % ViewMode.entries.size]
-    val icon = when (currentMode) {
-        ViewMode.POSTER_GRID -> Icons.Default.GridView
-        ViewMode.WIDE_GRID -> Icons.Default.ViewModule
-        ViewMode.DETAILED_LIST -> Icons.AutoMirrored.Filled.List
-        ViewMode.COMPACT_WALL -> Icons.Default.ViewComfy
-    }
     OutlinedButton(
         onClick = { onSelectMode(nextMode) },
         modifier = modifier,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(currentMode.icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(currentMode.label)
     }
@@ -164,12 +167,13 @@ fun MediaLibraryView(
     focusRequestNonce: Int = 0,
     leftFocusTarget: FocusRequester? = null,
     upFocusTarget: FocusRequester? = null,
+    emptyText: String = "No items here yet",
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text = "No items here yet",
+                text = emptyText,
                 style = MaterialTheme.typography.titleMedium,
                 color = HarborColors.TextSecondary,
             )
@@ -278,7 +282,8 @@ private fun MediaGridView(
         }
     }
 
-    LaunchedEffect(focusRequestNonce, targetFocusIndex, items.size) {
+    // Only on request: the saved index follows the highlight, so reacting to it would pull the highlight back
+    LaunchedEffect(focusRequestNonce) {
         if (focusRequestNonce > 0 && items.isNotEmpty() && targetItemFocusRequester != null) {
             gridState.scrollToItem(resolvedTargetIdx)
             targetItemFocusRequester.requestFocusWithRetry()
@@ -287,15 +292,14 @@ private fun MediaGridView(
 
     val gap = when {
         compact -> 8.dp
-        wide -> 12.dp
-        else -> 14.dp
+        else -> 18.dp
     }
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Fixed(columns),
         contentPadding = PaddingValues(10.dp),
         horizontalArrangement = Arrangement.spacedBy(gap),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
+        verticalArrangement = Arrangement.spacedBy(gap),
         modifier = modifier
             .fillMaxSize()
             .let {
@@ -530,7 +534,8 @@ private fun DetailedSplitListView(
         }
     }
 
-    LaunchedEffect(focusRequestNonce, targetFocusIndex, items.size) {
+    // Only on request: the saved index follows the highlight, so reacting to it would pull the highlight back
+    LaunchedEffect(focusRequestNonce) {
         if (focusRequestNonce > 0 && items.isNotEmpty() && targetItemFocusRequester != null) {
             listState.scrollToItem(resolvedTargetIdx)
             targetItemFocusRequester.requestFocusWithRetry()

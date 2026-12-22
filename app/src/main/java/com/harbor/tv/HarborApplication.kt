@@ -11,6 +11,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.harbor.tv.data.backup.DatabaseBackupManager
 import com.harbor.tv.data.db.HarborDatabase
 import com.harbor.tv.data.settings.SettingsRepository
+import com.harbor.tv.data.sync.BeaconSync
 import com.harbor.tv.metadata.TmdbScraper
 import com.harbor.tv.player.VideoThumbnailFetcher
 import com.harbor.tv.sources.SourceRepository
@@ -76,6 +77,10 @@ class HarborApplication : Application(), SingletonImageLoader.Factory {
             metadataDaoProvider = { database.metadataDao() },
             http = okHttpClient,
         )
+    }
+
+    val beaconSync: BeaconSync by lazy {
+        BeaconSync(databaseProvider = { database }, settings = settingsRepository, http = okHttpClient)
     }
 
     val backupManager: DatabaseBackupManager by lazy {

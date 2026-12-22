@@ -3,12 +3,21 @@ package com.harbor.tv.ui
 import android.app.Activity
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,16 +62,23 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.Border
@@ -75,7 +91,10 @@ import com.harbor.tv.data.db.MediaItemWithDetails
 import com.harbor.tv.player.HarborPlayerController
 import com.harbor.tv.player.ui.PersistentPlayerLayer
 import com.harbor.tv.ui.components.AddToPlaylistDialog
+import com.harbor.tv.ui.components.AmbientBackdrop
+import com.harbor.tv.ui.components.HintPill
 import com.harbor.tv.ui.components.requestFocusWithRetry
+import com.harbor.tv.ui.components.riseIn
 import com.harbor.tv.ui.screens.HomeScreen
 import com.harbor.tv.ui.screens.MoviesScreen
 import com.harbor.tv.ui.screens.PlaylistsScreen
@@ -97,9 +116,16 @@ enum class NavDest(val label: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Default.Settings),
 }
 
-private class RailEntryGuard {
+/** Lets focus into the rail or the page only when the user asked for it; pages also request focus as they load. */
+private class FocusEntryGuard {
     var explicit: Boolean = false
 }
+
+/** The page follows the rail highlight after this pause, so running past a page does not build it. */
+private const val RAIL_SETTLE_MS = 140L
+
+private const val HOLD_BACK_HINT_MS = 200L
+private const val HOLD_BACK_FILL_MS = 600
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -119,13 +145,18 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
         var focusContentTrigger by remember { mutableIntStateOf(0) }
         var backHoldJob by remember { mutableStateOf<Job?>(null) }
         var backLongPressHandled by remember { mutableStateOf(false) }
+        val holdBackProgress = remember { Animatable(0f) }
+        var holdBackTarget by remember { mutableStateOf(HoldBackOutcome.NONE) }
         var exitHintNonce by remember { mutableIntStateOf(0) }
         var showExitHintPill by remember { mutableStateOf(false) }
+        var exiting by remember { mutableStateOf(false) }
+        var railJob by remember { mutableStateOf<Job?>(null) }
 
         val railItemRequesters = remember { NavDest.entries.associateWith { FocusRequester() } }
         val pipRailFocusRequester = remember { FocusRequester() }
         val exitRailFocusRequester = remember { FocusRequester() }
-        val railEntryGuard = remember { RailEntryGuard() }
+        val railEntryGuard = remember { FocusEntryGuard() }
+        val contentEntryGuard = remember { FocusEntryGuard() }
 
         val contentFocusRequester = remember(currentDest) { FocusRequester() }
         val tabPrimaryFocusRequester = remember(currentDest) { FocusRequester() }
@@ -140,6 +171,31 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                         .requestFocusWithRetry()
                 } finally {
                     railEntryGuard.explicit = false
+                }
+            }
+        }
+
+        val enterContent: suspend () -> Unit = {
+            contentEntryGuard.explicit = true
+            try {
+                contentFocusRequester.requestFocusWithRetry()
+            } finally {
+                contentEntryGuard.explicit = false
+            }
+        }
+        // Shows a page and moves the highlight into it
+        val openPage: (NavDest) -> Unit = { dest ->
+            railJob?.cancel()
+            currentDest = dest
+            focusContentTrigger++
+        }
+        // Shows a page while the highlight stays on the rail
+        val previewPage: (NavDest) -> Unit = { dest ->
+            railJob?.cancel()
+            if (dest != currentDest) {
+                railJob = scope.launch {
+                    delay(RAIL_SETTLE_MS)
+                    currentDest = dest
                 }
             }
         }
@@ -169,7 +225,16 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
             activeController = null
             playerMode = PlayerDisplayMode.HIDDEN
             activePlayback = null
-            (context as? Activity)?.finish()
+            exiting = true
+            scope.launch {
+                delay(220L) // Let the fade finish
+                (context as? Activity)?.finishAndRemoveTask()
+            }
+        }
+
+        val lifecycleOwner = LocalLifecycleOwner.current
+        LaunchedEffect(lifecycleOwner) {
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.runWhileVisible() }
         }
 
         val visibleNavDests = remember(
@@ -211,12 +276,12 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
             }
         }
 
-        LaunchedEffect(currentDest, focusContentTrigger, isPlayerFullscreen) {
+        LaunchedEffect(focusContentTrigger, isPlayerFullscreen) {
             if (isPlayerFullscreen || playlistTargetItem != null) return@LaunchedEffect
             if (focusContentTrigger == 0 && contentHasFocus) return@LaunchedEffect
             withFrameNanos { }
             if (isPlayerFullscreen || playlistTargetItem != null || !rootView.hasWindowFocus()) return@LaunchedEffect
-            contentFocusRequester.requestFocusWithRetry()
+            enterContent()
         }
 
         // Self-heal focus automatically only when our main window is active and neither rail nor content has focus
@@ -224,7 +289,7 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
             if (!isPlayerFullscreen && playlistTargetItem == null && !railFocused && !contentHasFocus) {
                 delay(180L)
                 if (!isPlayerFullscreen && playlistTargetItem == null && !railFocused && !contentHasFocus && rootView.hasWindowFocus()) {
-                    contentFocusRequester.requestFocusWithRetry()
+                    enterContent()
                 }
             }
         }
@@ -243,17 +308,28 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
             when (resolveRootShortBack(currentDest, railFocused, playerMode)) {
                 ShortBackOutcome.EXPAND_PIP -> expandFromPip()
                 ShortBackOutcome.FOCUS_RAIL -> focusRailAtCurrent()
-                ShortBackOutcome.GO_HOME -> {
-                    currentDest = NavDest.HOME
-                    focusContentTrigger++
-                }
+                ShortBackOutcome.GO_HOME -> openPage(NavDest.HOME)
                 ShortBackOutcome.SHOW_EXIT_HINT -> exitHintNonce++
             }
         }
 
+        val appAlpha by animateFloatAsState(if (exiting) 0f else 1f, tween(200), label = "exit")
+        // A dialog takes window focus, so everything behind any dialog softens
+        val windowFocused = LocalWindowInfo.current.isWindowFocused
+        val dialogBlur = animateFloatAsState(
+            targetValue = if (settings.ambientEffectsEnabled && !windowFocused && !isPlayerFullscreen) 14f else 0f,
+            animationSpec = tween(260),
+            label = "dialogBlur",
+        )
+        val ambientArtwork by viewModel.ambientArtwork.collectAsState()
+        val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(Color.Black)
+                // Only while leaving, so the video surface never sits inside a layer
+                .then(if (exiting) Modifier.graphicsLayer { alpha = appAlpha } else Modifier)
                 .background(HarborColors.Bg)
                 .onPreviewKeyEvent { ev ->
                     if (!rootView.hasWindowFocus() || playlistTargetItem != null || isPlayerFullscreen) {
@@ -300,10 +376,11 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                         if (native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                             focusRailAtCurrent()
                         } else {
-                            scope.launch { contentFocusRequester.requestFocusWithRetry() }
+                            scope.launch { enterContent() }
                         }
                         return@onPreviewKeyEvent true
                     }
+                    // Back never goes further down: Compose reads it as "leave this focus group" and would swallow it
                     if (native.keyCode == KeyEvent.KEYCODE_BACK) {
                         when (ev.type) {
                             KeyEventType.KeyDown -> {
@@ -311,40 +388,47 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                                     backLongPressHandled = false
                                     backHoldJob?.cancel()
                                     backHoldJob = scope.launch {
-                                        delay(500L)
-                                        when (resolveRootHoldBack(currentDest, railFocused, playerMode)) {
-                                            HoldBackOutcome.EXIT_APP -> {
-                                                backLongPressHandled = true
-                                                exitApp()
-                                            }
-                                            HoldBackOutcome.FOCUS_RAIL -> {
-                                                backLongPressHandled = true
-                                                focusRailAtCurrent()
-                                            }
-                                            HoldBackOutcome.NONE -> Unit
+                                        val outcome = resolveRootHoldBack(currentDest, playerMode)
+                                        if (outcome == HoldBackOutcome.NONE) return@launch
+                                        delay(HOLD_BACK_HINT_MS)
+                                        holdBackProgress.snapTo(0f)
+                                        holdBackTarget = outcome
+                                        try {
+                                            holdBackProgress.animateTo(1f, tween(HOLD_BACK_FILL_MS, easing = LinearEasing))
+                                            backLongPressHandled = true
+                                            if (outcome == HoldBackOutcome.EXIT_APP) exitApp() else openPage(NavDest.HOME)
+                                        } finally {
+                                            holdBackTarget = HoldBackOutcome.NONE
                                         }
                                     }
-                                } else if (backLongPressHandled) {
-                                    return@onPreviewKeyEvent true
                                 }
                             }
                             KeyEventType.KeyUp -> {
+                                // Without a job the press began elsewhere, such as in a dialog that just closed
+                                val isShortPress = backHoldJob != null && !backLongPressHandled && !native.isCanceled
                                 backHoldJob?.cancel()
                                 backHoldJob = null
-                                if (backLongPressHandled) {
-                                    backLongPressHandled = false
-                                    return@onPreviewKeyEvent true
-                                }
+                                backLongPressHandled = false
+                                if (isShortPress) backDispatcher?.onBackPressed()
                             }
                         }
+                        return@onPreviewKeyEvent true
                     }
                     false
                 },
         ) {
+            if (settings.ambientEffectsEnabled && !isPlayerFullscreen) {
+                AmbientBackdrop(url = ambientArtwork, modifier = Modifier.fillMaxSize())
+            }
+
             // MainAppContent stays intact underneath fullscreen/PiP player; focus blocked in fullscreen
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer {
+                        val radius = dialogBlur.value.dp.toPx()
+                        renderEffect = if (radius > 0.5f) BlurEffect(radius, radius) else null
+                    }
                     .focusProperties {
                         canFocus = !isPlayerFullscreen
                         this.onEnter = {
@@ -353,12 +437,22 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                     }
                     .focusGroup(),
             ) {
-                // Fixed-width content area alongside the 60dp icon-only sidebar; keyed per tab for clean focusRestorer
+                // The guard needs its own group: focusRestorer below already uses onEnter
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 80.dp, end = 28.dp)
+                        .focusProperties {
+                            onEnter = { if (railFocused && !contentEntryGuard.explicit) cancelFocusChange() }
+                        }
+                        .focusGroup(),
+                ) {
+                // Keyed per tab for clean focusRestorer
                 key(currentDest) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = 60.dp, end = 20.dp)
+                            .riseIn()
                             .focusRequester(contentFocusRequester)
                             .focusRestorer(tabPrimaryFocusRequester)
                             .focusGroup()
@@ -368,18 +462,10 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                             NavDest.HOME -> HomeScreen(
                                 viewModel = viewModel,
                                 onPlay = startPlayback,
-                                onNavigateSources = {
-                                    currentDest = NavDest.SOURCES
-                                    focusContentTrigger++
-                                },
-                                onNavigateSettings = {
-                                    currentDest = NavDest.SETTINGS
-                                    focusContentTrigger++
-                                },
-                                onNavigateTvShows = {
-                                    currentDest = NavDest.TV_SHOWS
-                                    focusContentTrigger++
-                                },
+                                onNavigateSources = { openPage(NavDest.SOURCES) },
+                                onNavigateSettings = { openPage(NavDest.SETTINGS) },
+                                onNavigateTvShows = { openPage(NavDest.TV_SHOWS) },
+                                isOnScreen = !isPlayerFullscreen,
                                 onAddToPlaylistRequest = { playlistTargetItem = it },
                                 primaryFocusRequester = tabPrimaryFocusRequester,
                             )
@@ -420,6 +506,7 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                         }
                     }
                 }
+                }
 
                 // Fixed 60dp icon-only left navigation rail: redirects entry to currentDest and clamps edges
                 Row(
@@ -433,7 +520,7 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                         modifier = Modifier
                             .width(60.dp)
                             .fillMaxHeight()
-                            .background(HarborColors.Surface)
+                            .background(HarborColors.Surface.copy(alpha = if (settings.ambientEffectsEnabled) 0.55f else 1f))
                             .focusProperties {
                                 this.onEnter = {
                                     if (!railFocused && !railEntryGuard.explicit) {
@@ -477,39 +564,21 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                                             .background(HarborColors.Cyan),
                                     )
                                 }
-                                Surface(
-                                    onClick = {
-                                        currentDest = dest
-                                        focusContentTrigger++
-                                    },
-                                    colors = ClickableSurfaceDefaults.colors(
-                                        containerColor = if (selected) HarborColors.SurfaceElevated else HarborColors.Surface,
-                                        focusedContainerColor = HarborColors.SurfaceHighlight,
-                                    ),
-                                    border = ClickableSurfaceDefaults.border(
-                                        focusedBorder = Border(BorderStroke(2.dp, HarborColors.Cyan), shape = RoundedCornerShape(10.dp)),
-                                    ),
-                                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-                                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                                RailButton(
+                                    icon = dest.icon,
+                                    label = dest.label,
+                                    tint = if (selected) HarborColors.Cyan else HarborColors.TextSecondary,
+                                    raised = selected,
+                                    onClick = { openPage(dest) },
+                                    onEnterPage = { openPage(dest) },
+                                    onFocused = { previewPage(dest) },
                                     modifier = Modifier
-                                        .size(44.dp)
                                         .focusRequester(itemRequester)
                                         .focusProperties {
-                                            left = FocusRequester.Cancel
-                                            right = contentFocusRequester
                                             up = upRequester
                                             down = downRequester
                                         },
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                        Icon(
-                                            imageVector = dest.icon,
-                                            contentDescription = dest.label,
-                                            tint = if (selected) HarborColors.Cyan else HarborColors.TextSecondary,
-                                            modifier = Modifier.size(22.dp),
-                                        )
-                                    }
-                                }
+                                )
                             }
                         }
 
@@ -517,69 +586,37 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
 
                         if (pipActive) {
                             val pipIdx = visibleNavDests.size
-                            Surface(
+                            RailButton(
+                                icon = Icons.Default.PictureInPictureAlt,
+                                label = "Now Playing",
+                                tint = HarborColors.Cyan,
+                                raised = true,
                                 onClick = expandFromPip,
-                                colors = ClickableSurfaceDefaults.colors(
-                                    containerColor = HarborColors.SurfaceElevated,
-                                    focusedContainerColor = HarborColors.SurfaceHighlight,
-                                ),
-                                border = ClickableSurfaceDefaults.border(
-                                    focusedBorder = Border(BorderStroke(2.dp, HarborColors.Cyan), shape = RoundedCornerShape(10.dp)),
-                                ),
-                                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                                onEnterPage = { openPage(currentDest) },
                                 modifier = Modifier
-                                    .size(44.dp)
                                     .focusRequester(pipRailFocusRequester)
                                     .focusProperties {
-                                        left = FocusRequester.Cancel
-                                        right = contentFocusRequester
                                         up = railOrder[pipIdx - 1]
                                         down = exitRailFocusRequester
                                     },
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                    Icon(
-                                        imageVector = Icons.Default.PictureInPictureAlt,
-                                        contentDescription = "Now Playing",
-                                        tint = HarborColors.Cyan,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
+                            )
                         }
 
                         val exitUpRequester = railOrder[railOrder.lastIndex - 1]
-                        Surface(
+                        RailButton(
+                            icon = Icons.AutoMirrored.Filled.ExitToApp,
+                            label = "Exit Harbor",
+                            tint = HarborColors.TextSecondary,
+                            raised = false,
                             onClick = exitApp,
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = HarborColors.Surface,
-                                focusedContainerColor = HarborColors.SurfaceHighlight,
-                            ),
-                            border = ClickableSurfaceDefaults.border(
-                                focusedBorder = Border(BorderStroke(2.dp, HarborColors.Cyan), shape = RoundedCornerShape(10.dp)),
-                            ),
-                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                            onEnterPage = { openPage(currentDest) },
                             modifier = Modifier
-                                .size(44.dp)
                                 .focusRequester(exitRailFocusRequester)
                                 .focusProperties {
-                                    left = FocusRequester.Cancel
-                                    right = contentFocusRequester
                                     up = exitUpRequester
                                     down = FocusRequester.Cancel
                                 },
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                                    contentDescription = "Exit Harbor",
-                                    tint = HarborColors.TextSecondary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
+                        )
                     }
                     Box(
                         modifier = Modifier
@@ -614,43 +651,37 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                 )
             }
 
-            AnimatedVisibility(
-                visible = showExitHintPill && !isPlayerFullscreen,
+            val holding = holdBackTarget != HoldBackOutcome.NONE
+            // Kept while the pill fades out
+            var holdText by remember { mutableStateOf("") }
+            if (holding) holdText = if (holdBackTarget == HoldBackOutcome.EXIT_APP) "Keep holding to exit" else "Keep holding to go Home"
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 24.dp)
                     .zIndex(25f),
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, HarborColors.Border, RoundedCornerShape(10.dp))
-                        .background(HarborColors.SurfaceElevated)
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                AnimatedVisibility(
+                    visible = statusBanner != null && !isPlayerFullscreen,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
                 ) {
-                    Text(
-                        text = "Hold Back to exit",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = HarborColors.TextPrimary,
-                    )
+                    // Kept while the pill fades out
+                    var text by remember { mutableStateOf("") }
+                    statusBanner?.let { text = it }
+                    HintPill(text)
                 }
-            }
-
-            AnimatedVisibility(
-                visible = statusBanner != null && !isPlayerFullscreen,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = if (showExitHintPill) 74.dp else 24.dp)
-                    .zIndex(25f),
-            ) {
-                statusBanner?.let { msg ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(HarborColors.SurfaceHighlight)
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
-                    ) {
-                        Text(msg, style = MaterialTheme.typography.bodyLarge, color = HarborColors.TextPrimary)
+                AnimatedVisibility(
+                    visible = (holding || showExitHintPill) && !isPlayerFullscreen,
+                    enter = fadeIn(tween(140)) + scaleIn(tween(140), initialScale = 0.92f),
+                    exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f),
+                ) {
+                    if (holding || !showExitHintPill) {
+                        HintPill(holdText, progress = { holdBackProgress.value })
+                    } else {
+                        HintPill("Hold Back to exit")
                     }
                 }
             }
@@ -664,6 +695,44 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                 onCreateAndAdd = { name -> viewModel.createPlaylist(name, initialItem = item.item) },
                 onDismiss = { playlistTargetItem = null },
             )
+        }
+    }
+}
+
+@Composable
+private fun RailButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    raised: Boolean,
+    onClick: () -> Unit,
+    onEnterPage: () -> Unit,
+    modifier: Modifier = Modifier,
+    onFocused: () -> Unit = {},
+) {
+    Surface(
+        onClick = onClick,
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (raised) HarborColors.SurfaceElevated.copy(alpha = 0.8f) else Color.Transparent,
+            focusedContainerColor = HarborColors.SurfaceHighlight,
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = Border(BorderStroke(2.dp, HarborColors.Cyan), shape = RoundedCornerShape(10.dp)),
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        modifier = modifier
+            .size(44.dp)
+            .focusProperties { left = FocusRequester.Cancel }
+            .onPreviewKeyEvent { ev ->
+                val isRight = ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                if (isRight && ev.type == KeyEventType.KeyDown) onEnterPage()
+                isRight
+            }
+            .onFocusChanged { if (it.isFocused) onFocused() },
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
         }
     }
 }

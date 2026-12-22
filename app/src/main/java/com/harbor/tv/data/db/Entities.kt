@@ -244,6 +244,14 @@ data class TrackRuleOverrideEntity(
     val updatedAtEpoch: Long = 0L,
 )
 
+/** The value of a shared record as Beacon last knew it. Anything that differs locally is a change to send. */
+@Entity(tableName = "sync_base", primaryKeys = ["kind", "key"])
+data class SyncBaseEntity(
+    val kind: String,
+    val key: String,
+    val value: String,
+)
+
 data class MediaItemWithDetails(
     @Embedded val item: MediaItemEntity,
     @Relation(parentColumn = "fingerprint", entityColumn = "fingerprint")
@@ -327,6 +335,7 @@ data class ShowSummary(
     val rating: Float = 0f,
     val userRating: Float? = null,
     val isTitleLocked: Boolean = false,
+    val genresJson: String = "[]",
 )
 
 data class PlaylistWithCount(

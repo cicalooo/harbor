@@ -9,19 +9,21 @@ Harbor is built for Android TV and Google TV D-pad remotes. Every library row, f
 Harbor uses a fixed `60.dp` icon-only left navigation rail (`Home`, `Movies`, `TV Shows`, `Playlists`, `Files & Sources`, `Settings`, plus a **Now Playing** icon while In-App PiP is active and a bottom **Exit Harbor** button) so browsing grids and backdrops remain unobstructed:
 
 - **Move Left** from the leftmost edge of a screen to focus the left navigation rail at the currently active tab.
+- **Move Up / Down on the rail** to show each page right away. The highlight stays on the rail until you press **Right** or **OK** to enter the page.
 - **Short-Press Back**:
-  - Backs cleanly out of nested sub-menus (Settings detail pane → Settings category list, Playlist content → Playlist list, Show Detail → Shows grid, subfolder → parent folder → source list) without letting the left rail steal focus.
-  - From any non-Home top-level screen (`Movies`, `TV Shows`, or the left pane of `Playlists`/`Files & Sources`/`Settings`): focuses the left navigation rail at the active tab.
+  - Backs cleanly out of nested sub-menus (Settings category → Settings tiles, Playlist content → Playlist list, Show Detail → Shows grid, subfolder → parent folder → source list) without letting the left rail steal focus.
+  - From any non-Home top-level screen (`Movies`, `TV Shows`, the Settings tiles, or the left pane of `Playlists`/`Files & Sources`): focuses the left navigation rail at the active tab.
   - From the left navigation rail on any non-Home tab (when PiP is not active): returns to **Home**.
   - From **Home** (or the rail) while **In-App PiP** is active: **expands the PiP video back to fullscreen**.
   - On **Home** (with no PiP active): displays a brief **`Hold Back to exit`** hint pill.
-- **Long-Press Back (`Hold Back`, ~500 ms)**:
-  - From any non-Home library tab while content is focused: moves focus cleanly to the left navigation rail.
-  - On **Home** or when focus is already on the left navigation rail: **exits Harbor cleanly**.
+- **Hold Back (~0.8 s)**: a ring fills while you hold. Let go early and it counts as a short press.
+  - From any page other than Home, on the rail or in the page: goes to **Home**.
+  - On **Home**: **exits Harbor**. Release Back first; one long hold never does both.
+  - The TV's **Home** button leaves Harbor in memory instead, as the TV manages it.
 - **Short Press vs Long Press (Hold OK)**:
   - **OK (short press)** on a film opens `MediaDetailDialog` (Play / Resume, Start Over, Mark Watched, Playlist, Rate, Scrape, Close); on TV episodes, playlist entries, and files it starts playback directly.
   - **Long-Press OK (hold)** anywhere in **Movies**, **TV Shows**, **Episodes**, **Home**, **Playlists**, or **Files & Sources** opens a context-aware **Hold Action Menu**:
-    - **Movies / Episodes / Home / Playlists**: **Play / Resume**, **Details**, **Mark Watched / Unwatched**, **Add to Playlist** (or **Remove from Playlist**), **Rate on TMDB**, **Rescrape (Match Title...)**, **Rename** (locked on backend against future rescrapes), and **Remove from Library** (removes & excludes from future scans; recoverable in **Settings → Library & Folders → Excluded Library Items**).
+    - **Movies / Episodes / Home / Playlists**: **Play / Resume**, **Details**, **Mark Watched / Unwatched**, **Add to Playlist** (or **Remove from Playlist**), **Rate on TMDB**, **Rescrape (Match Title...)**, **Rename** (locked on backend against future rescrapes), and **Remove from Library** (removes & excludes from future scans; recoverable in **Settings → Library → Excluded Library Items**).
     - **TV Shows Grid**: **Open Show**, **Mark Show Watched / Unwatched**, **Rate Show on TMDB**, **Rescrape Show (Match Series...)**, **Rename Show** (locked), and **Remove Show from Library**.
     - **Custom Playlists Sidebar**: **Play All**, **Pin / Unpin Home**, **Rename Playlist**, and **Delete Playlist** (with confirmation dialog; header **Delete** also asks for confirmation and restores focus cleanly to the sidebar).
     - **Files & Sources (Folders, Files & Sources Sidebar)**:
@@ -36,7 +38,7 @@ Harbor uses a fixed `60.dp` icon-only left navigation rail (`Home`, `Movies`, `T
 Open **Files & Sources** from the left rail to browse network shares, UPnP servers, and USB/local storage in a dedicated two-pane browser (saved sources on the left, active directory explorer on the right):
 
 ### Adding & Managing Sources
-- **+ Add Source** opens a unified picker for **UPnP URL**, **SMB Share**, or **USB / SAF Folder** (plus **Scan UPnP** and **Refresh USB**).
+- **+ Add** opens a unified picker for **UPnP URL**, **SMB Share**, or **USB / SAF Folder** (plus **Scan UPnP** and **Refresh USB**).
 - **Manage Sources & Sidebar Hold Menu**: Use **Manage** (or **Long-Press OK** on a source row) to inspect saved sources, edit Wake-on-LAN MAC addresses, edit SMB credentials, or remove entries. On SMB folders, **Long-Press OK → Pin as Source** adds any subfolder directly to the Sources sidebar.
 - **UPnP / DLNA Servers**: Harbor runs an automatic SSDP multicast scan when appropriate; if multicast is blocked or a server uses a non-standard port, add its base URL or `rootDesc.xml` (for example, `http://192.0.2.10:8322/`).
 - **SMB / CIFS Shares**: Configure name, host IP/hostname, share name, optional username/password, and optional **MAC Address** (Wake-on-LAN). Streams directly over SMB2/SMB3 via SMBJ and automatically attaches sibling sidecar subtitles (`.srt`, `.ass`, `.vtt`, etc.).
@@ -56,6 +58,8 @@ Open **Files & Sources** from the left rail to browse network shares, UPnP serve
 
 Because UPnP servers and NAS/USB shares organize movies and TV shows differently, Harbor lets you tag specific folders with their content type so indexing and TMDB matching stay accurate.
 
+Harbor also scans the marked folders by itself when it opens, or when you return to it after half an hour, and scrapes new files. It stays quiet unless it adds something. Turn this off with **Settings → Library → Scan on Launch**.
+
 ### How to Mark a Folder
 1. Open **Files & Sources** and browse into a server or drive (for example, `Beacon` showing `Movies` and `TV`).
 2. Highlight a folder row and **Long-Press OK** to open the Folder Hold Menu → **Mark as Library Folder** (or use **Mark** in the right-pane header when inside the folder).
@@ -72,12 +76,11 @@ Because UPnP servers and NAS/USB shares organize movies and TV shows differently
    - Harbor accepts either a **TMDB v3 API key** or a **v4 Read Access Token** (`eyJ...` or any token longer than 48 characters, sent as `Authorization: Bearer`).
 2. Tap **Test TMDB Connection** to verify connectivity against `api.themoviedb.org`.
 3. Trigger scans and scrapes from:
-   - **Settings → Metadata (TMDB) → Scan & Scrape All Library Folders**
-   - **Movies → Scrape**
-   - **TV Shows → Scrape Unmatched**
+   - **Settings → Library → Scan & Scrape All Library Folders**
+   - The **Scan & scrape all folders** icon on **Movies** or **TV Shows**. Both scan every marked folder.
    - **Files & Sources → Mark / Index & Scrape**
 
-Marked library folders can be reviewed or removed under **Settings → Library & Folders**, along with **Clean Unscraped Cache** to purge leftover unscraped `media_items` rows from earlier versions.
+Marked library folders can be reviewed or removed under **Settings → Library**, along with **Clean Unscraped Cache** to purge leftover unscraped `media_items` rows from earlier versions.
 
 ---
 
@@ -112,14 +115,20 @@ While watching video (`PlayerScreen` / `PersistentPlayerLayer`), active playback
 
 ## 5. Settings & On-Demand Web Config
 
-Settings (`SettingsScreen`) is organized into a two-pane layout with 9 categories:
+Settings opens as a grid of tiles, each showing its current state. **OK** opens a category, where a panel explains the highlighted setting. **Back** returns to the tiles.
 
-1. **Appearance & Views**: Choose Color Theme (`Harbor Cyan`, `Cinema Amber`, `Emerald Slate`, `Crimson Noir`, `Amethyst Dusk`, `Pure OLED Mono`), default view modes independently for **Movies**, **TV Episodes**, **Playlists** (`Poster Grid`, `Wide Grid`, `Detailed List`, `Compact Wall`), and **Files & Sources Default View** (`List`, `Details`, `Tiles`), plus **Show Ratings on Library Media** (`Off` / `TMDB Rating` / `My Rating` / `Both`).
-2. **Home & Navigation**: Hero Banner Style (`Full Banner`, `Compact Banner`, `Hidden`), Home card style (`Poster 2:3` / `Wide 16:9`), section toggles, and side-rail item visibility.
+1. **Appearance**: Choose Color Theme (`Harbor Cyan`, `Cinema Amber`, `Emerald Slate`, `Crimson Noir`, `Amethyst Dusk`, `Pure OLED Mono`), **Ambient Effects** (blurred artwork behind pages, see-through rail, blur behind dialogs; blur needs Android 12 or newer), default view modes independently for **Movies**, **TV Episodes**, **Playlists** (`Poster Grid`, `Wide Grid`, `Detailed List`, `Compact Wall`), and **Files & Sources Default View** (`List`, `Details`, `Tiles`), plus **Show Ratings on Library Media** (`Off` / `TMDB Rating` / `My Rating` / `Both`).
+2. **Home & Menu**: Spotlight size (`Full Banner`, `Compact Banner`, `Hidden`), transition (`Crossfade`, `Slide`, `Rise`, `Cinematic Zoom`, `Instant`), timer (off, or 5 to 30 seconds), number of titles, and whether it keeps cycling while highlighted; Home card style (`Poster 2:3` / `Wide 16:9`), section toggles, and side-rail item visibility. On Home, press **Right** on **Details** for the next spotlight title.
 3. **Playback & HDR**: Default Aspect Ratio Mode (`Auto / Fit (16:9)` default), **HDMI eARC Passthrough**, **Night Mode (Late-Night DRC)**, **Auto Frame Rate (AFR)**, **HDR-Safe Dimmed OSD**, **Next-Up Auto-Play**, and **Preferred Audio Language** (`Media Default` first, or force a language code).
 4. **Subtitles**: **Color** (`SBS Yellow` default), **Font** (`SBS Broadcast (Sans)` default), **Edge Style** (`Black Outline (SBS)` default), **Font Size**, **Background Opacity**, **Vertical Offset**, **Override Embedded Styles**, and **Preferred Subtitle Language** (`Forced Only` default, or force a language / `und`).
-5. **Library & Folders**: Review or remove marked library folders, run **Clean Unscraped Cache**, and restore or clear **Excluded Library Items**.
-6. **Metadata (TMDB)**: Set TMDB v3 API key / v4 Bearer token, test TMDB connectivity, and sign in to your **TMDB Account (QR Code)** to submit, update, and sync star ratings (`0.5`–`10.0`). Enable rating badges on Library cards under **Settings → Appearance & Views → Show Ratings on Library Media** (`Off` / `TMDB Rating` / `My Rating` / `Both`).
-7. **Web Config**: Starts an on-demand local HTTP server (`Ktor CIO`, ports `8080–8089`) protected by a per-session **6-digit PIN** (rate-limited after 5 failed attempts with same-origin form verification) and displays a scannable **QR code**. Open the URL on a phone or laptop on the same LAN to type/paste TMDB keys, add SMB shares (including Wake-on-LAN MAC addresses), add UPnP URLs, or create playlists. Leaving the Web Config pane stops the HTTP server automatically.
-8. **Storage & Backup**: Clear artwork disk cache, switch target SMB share (when multiple SMB shares are saved), and export or restore atomic `VACUUM INTO` `.db` backups via USB/SAF or SMB. Restores display a confirmation dialog, validate the SQLite schema before applying (rolling back automatically if corrupt), stop any active playback, and refresh all library views immediately without restarting Harbor.
-9. **About Harbor**: Version and engine overview.
+5. **Library**: Turn **Scan on Launch** on or off, review or remove marked library folders, run **Clean Unscraped Cache**, and restore or clear **Excluded Library Items**.
+6. **Metadata (TMDB)**: Set TMDB v3 API key / v4 Bearer token, test TMDB connectivity, and sign in to your **TMDB Account (QR Code)** to submit, update, and sync star ratings (`0.5`–`10.0`). Enable rating badges on Library cards under **Settings → Appearance → Show Ratings on Library Media** (`Off` / `TMDB Rating` / `My Rating` / `Both`).
+7. **Sync Between TVs**: Share settings, watch history, playlists and library folders with other TVs through **Beacon 0.9 or newer** (off by default). Turn it on on each TV and choose what that TV shares.
+   - A TV that joins takes over the shared settings and keeps the newest watch history.
+   - Harbor syncs when it opens, after changes, every minute while it is on screen, and when you leave it.
+   - eARC, night mode, frame rate matching, ambient effects and audio delay stay per TV. SMB and USB folders and SMB passwords are never sent.
+   - **TMDB Sign-In** is off by default because Beacon has no login: anyone on your network could read it.
+   - Renamed titles, removed (excluded) items and ratings are not synced.
+8. **Web Config**: Starts an on-demand local HTTP server (`Ktor CIO`, ports `8080–8089`) protected by a per-session **6-digit PIN** (rate-limited after 5 failed attempts with same-origin form verification) and displays a scannable **QR code**. Open the URL on a phone or laptop on the same LAN to type/paste TMDB keys, add SMB shares (including Wake-on-LAN MAC addresses), add UPnP URLs, or create playlists. Leaving the Web Config pane stops the HTTP server automatically.
+9. **Storage & Backup**: Clear artwork disk cache, switch target SMB share (when multiple SMB shares are saved), and export or restore atomic `VACUUM INTO` `.db` backups via USB/SAF or SMB. Restores display a confirmation dialog, validate the SQLite schema before applying (rolling back automatically if corrupt), stop any active playback, and refresh all library views immediately without restarting Harbor.
+10. **About Harbor**: Version and engine overview.

@@ -145,7 +145,8 @@ interface MediaItemDao {
             COALESCE(MAX(md.tmdbShowId), 0) AS tmdbShowId,
             COALESCE(MAX(CASE WHEN md.showRating > 0 THEN md.showRating ELSE md.rating END), 0.0) AS rating,
             MAX(md.showUserRating) AS userRating,
-            COALESCE(MAX(md.isTitleLocked), 0) AS isTitleLocked
+            COALESCE(MAX(md.isTitleLocked), 0) AS isTitleLocked,
+            COALESCE(MAX(NULLIF(md.genresJson, '[]')), '[]') AS genresJson
         FROM media_items m
         INNER JOIN metadata md ON m.fingerprint = md.fingerprint
         LEFT JOIN playback_state p ON m.fingerprint = p.fingerprint
@@ -347,6 +348,9 @@ interface PlaybackStateDao {
     @Query("UPDATE playback_state SET watched = :watched, lastPlayedEpoch = :epoch WHERE fingerprint = :fingerprint")
     suspend fun updateWatched(fingerprint: String, watched: Boolean, epoch: Long)
 
+    @Query("SELECT * FROM playback_state")
+    suspend fun getAll(): List<PlaybackStateEntity>
+
     @Query("DELETE FROM playback_state WHERE fingerprint = :fingerprint")
     suspend fun deleteByFingerprint(fingerprint: String)
 
@@ -393,6 +397,12 @@ interface PlaylistDao {
         """
     )
     fun observeEntries(playlistId: String): Flow<List<PlaylistEntryWithDetails>>
+
+    @Query("SELECT * FROM playlists")
+    suspend fun getAllPlaylists(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlist_entries ORDER BY playlistId, sortOrder")
+    suspend fun getAllEntries(): List<PlaylistEntryEntity>
 
     @Query("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM playlist_entries WHERE playlistId = :playlistId")
     suspend fun nextSortOrder(playlistId: String): Int
@@ -522,4 +532,19 @@ interface ExcludedLibraryItemDao {
 
     @Query("DELETE FROM excluded_library_items")
     suspend fun deleteAll()
+}
+
+@Dao
+interface SyncBaseDao {
+    @Query("SELECT * FROM sync_base")
+    suspend fun getAll(): List<SyncBaseEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(rows: List<SyncBaseEntity>)
+
+    @Query("DELETE FROM sync_base WHERE kind = :kind AND `key` = :key")
+    suspend fun delete(kind: String, key: String)
+
+    @Query("DELETE FROM sync_base")
+    suspend fun clear()
 }

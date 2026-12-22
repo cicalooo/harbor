@@ -46,30 +46,15 @@ class NavigationPolicyTest {
     }
 
     @Test
-    fun resolveRootHoldBack_exitsOnHomeOrRailAndFocusesRailOnSubscreen() {
-        assertEquals(
-            HoldBackOutcome.EXIT_APP,
-            resolveRootHoldBack(NavDest.HOME, railFocused = false, playerMode = PlayerDisplayMode.HIDDEN),
-        )
-        assertEquals(
-            HoldBackOutcome.EXIT_APP,
-            resolveRootHoldBack(NavDest.HOME, railFocused = false, playerMode = PlayerDisplayMode.PIP),
-        )
-        assertEquals(
-            HoldBackOutcome.EXIT_APP,
-            resolveRootHoldBack(NavDest.SETTINGS, railFocused = true, playerMode = PlayerDisplayMode.HIDDEN),
-        )
-        assertEquals(
-            HoldBackOutcome.FOCUS_RAIL,
-            resolveRootHoldBack(NavDest.SOURCES, railFocused = false, playerMode = PlayerDisplayMode.HIDDEN),
-        )
-        assertEquals(
-            HoldBackOutcome.FOCUS_RAIL,
-            resolveRootHoldBack(NavDest.MOVIES, railFocused = false, playerMode = PlayerDisplayMode.PIP),
-        )
-        assertEquals(
-            HoldBackOutcome.NONE,
-            resolveRootHoldBack(NavDest.HOME, railFocused = false, playerMode = PlayerDisplayMode.FULLSCREEN),
-        )
+    fun resolveRootHoldBack_goesHomeFirstAndExitsOnlyFromHome() {
+        for (mode in listOf(PlayerDisplayMode.HIDDEN, PlayerDisplayMode.PIP)) {
+            assertEquals(HoldBackOutcome.EXIT_APP, resolveRootHoldBack(NavDest.HOME, mode))
+            NavDest.entries.filter { it != NavDest.HOME }.forEach {
+                assertEquals(HoldBackOutcome.GO_HOME, resolveRootHoldBack(it, mode))
+            }
+        }
+        NavDest.entries.forEach {
+            assertEquals(HoldBackOutcome.NONE, resolveRootHoldBack(it, PlayerDisplayMode.FULLSCREEN))
+        }
     }
 }

@@ -94,7 +94,11 @@ import com.harbor.tv.ui.components.containFocusEdges
 import com.harbor.tv.ui.components.rememberLibraryActionState
 import com.harbor.tv.ui.components.requestFocusWithRetry
 import com.harbor.tv.ui.theme.HarborColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** The rail shows this page while the highlight passes it; scanning or waking a NAS waits until it stays. */
+private const val PASSING_BY_MS = 450L
 
 @Composable
 fun SourcesScreen(
@@ -151,6 +155,7 @@ fun SourcesScreen(
     }
 
     LaunchedEffect(Unit) {
+        delay(PASSING_BY_MS)
         viewModel.refreshUsbVolumes()
         if (sources.none { it.type == SourceType.UPNP }) {
             viewModel.scanUpnp()
@@ -166,6 +171,7 @@ fun SourcesScreen(
     var didInitialAutoOpen by remember { mutableStateOf(false) }
     LaunchedEffect(sources, ui.usbVolumes) {
         if (!didInitialAutoOpen && ui.activeSource == null) {
+            delay(PASSING_BY_MS)
             val firstNetwork = sources.firstOrNull()
             val firstUsb = ui.usbVolumes.firstOrNull()
             when {

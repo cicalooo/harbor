@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.update
         LibraryFolderEntity::class,
         TrackRuleOverrideEntity::class,
         ExcludedLibraryItemEntity::class,
+        SyncBaseEntity::class,
     ],
     version = HarborDatabase.SCHEMA_VERSION,
     exportSchema = true,
@@ -38,10 +39,11 @@ abstract class HarborDatabase : RoomDatabase() {
     abstract fun libraryFolderDao(): LibraryFolderDao
     abstract fun trackRuleOverrideDao(): TrackRuleOverrideDao
     abstract fun excludedLibraryItemDao(): ExcludedLibraryItemDao
+    abstract fun syncBaseDao(): SyncBaseDao
 
     companion object {
         const val DB_NAME = "harbor.db"
-        const val SCHEMA_VERSION = 6
+        const val SCHEMA_VERSION = 7
 
         @Volatile
         private var instance: HarborDatabase? = null
@@ -147,7 +149,23 @@ abstract class HarborDatabase : RoomDatabase() {
             }
         }
 
-        internal val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_base` (
+                        `kind` TEXT NOT NULL,
+                        `key` TEXT NOT NULL,
+                        `value` TEXT NOT NULL,
+                        PRIMARY KEY(`kind`, `key`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        internal val ALL_MIGRATIONS =
+            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 
         private fun buildDatabase(appContext: Context): HarborDatabase {
             return Room.databaseBuilder(

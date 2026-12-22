@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +21,10 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -50,7 +53,6 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.FilterChip
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import com.harbor.tv.data.db.MediaItemWithDetails
 import com.harbor.tv.data.db.ShowSummary
@@ -58,13 +60,18 @@ import com.harbor.tv.data.db.ViewMode
 import com.harbor.tv.data.db.ViewPreferenceEntity
 import com.harbor.tv.ui.HarborViewModel
 import com.harbor.tv.ui.PlaybackRequest
+import com.harbor.tv.ui.components.HeaderAction
 import com.harbor.tv.ui.components.LibraryActionHost
+import com.harbor.tv.ui.components.LibraryFilter
+import com.harbor.tv.ui.components.LibraryFilterDialog
+import com.harbor.tv.ui.components.LibraryHeader
 import com.harbor.tv.ui.components.MediaLibraryView
 import com.harbor.tv.ui.components.PosterArtwork
 import com.harbor.tv.ui.components.RatingBadgePill
-import com.harbor.tv.ui.components.ViewModeSwitcherButton
-import com.harbor.tv.ui.components.containFocusEdges
+import com.harbor.tv.ui.components.allGenres
 import com.harbor.tv.ui.components.gridEdgeProperties
+import com.harbor.tv.ui.components.icon
+import com.harbor.tv.ui.components.parseGenres
 import com.harbor.tv.ui.components.rememberLibraryActionState
 import com.harbor.tv.ui.components.requestFocusWithRetry
 import com.harbor.tv.ui.theme.HarborColors
@@ -76,7 +83,14 @@ fun TvShowsScreen(
     onAddToPlaylistRequest: (MediaItemWithDetails) -> Unit,
     primaryFocusRequester: FocusRequester = remember { FocusRequester() },
 ) {
-    val shows by viewModel.shows.collectAsState()
+    val allShows by viewModel.shows.collectAsState()
+    var filter by remember { mutableStateOf(LibraryFilter()) }
+    var showFilterDialog by remember { mutableStateOf(false) }
+    val genresByShow = remember(allShows) { allShows.associate { it.showKey to parseGenres(it.genresJson) } }
+    val availableGenres = remember(genresByShow) { allGenres(genresByShow.values) }
+    val shows = remember(allShows, genresByShow, filter) {
+        allShows.filter { filter.matches(it.watchedCount >= it.episodeCount, genresByShow[it.showKey].orEmpty(), itemYear = null) }
+    }
     val settings by viewModel.settings.collectAsState()
     // A Home series card opens its show directly
     val openedFromHome = remember { viewModel.consumePendingShowKey() }
@@ -87,10 +101,11 @@ fun TvShowsScreen(
 
     val showsGridState = rememberLazyGridState()
     val selectedShowFocusRequester = remember { FocusRequester() }
-    val scrapeButtonFocusRequester = remember { FocusRequester() }
+    val headerFocusRequester = remember { FocusRequester() }
 
-    val activeShow = remember(shows, selectedShowKey) {
-        selectedShowKey?.let { key -> shows.firstOrNull { it.showKey == key } }
+    // From all shows: finishing the last episode must not close a show under the Unwatched filter
+    val activeShow = remember(allShows, selectedShowKey) {
+        selectedShowKey?.let { key -> allShows.firstOrNull { it.showKey == key } }
     }
     LaunchedEffect(selectedShowKey, activeShow) {
         if (selectedShowKey != null && activeShow == null) {
@@ -127,37 +142,38 @@ fun TvShowsScreen(
     val restoreTargetKey = lastFocusedShowKey?.takeIf { key -> shows.any { it.showKey == key } }
         ?: shows.firstOrNull()?.showKey
 
+    val ambient = shows.firstOrNull { it.showKey == restoreTargetKey }?.backdropUrl
+    LaunchedEffect(ambient) { if (ambient != null) viewModel.ambientArtwork.value = ambient }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(vertical = 12.dp, horizontal = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(top = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "TV Shows (${shows.size})",
-                style = MaterialTheme.typography.headlineMedium,
-                color = HarborColors.TextPrimary,
-            )
-            OutlinedButton(
-                onClick = { viewModel.scanAndScrapeAllLibraryFolders(com.harbor.tv.data.db.LibraryContentType.TV_SHOWS) },
-                modifier = Modifier
-                    .focusRequester(scrapeButtonFocusRequester)
-                    .let { if (shows.isEmpty()) it.focusRequester(primaryFocusRequester) else it }
-                    .containFocusEdges(blockUp = true, blockRight = true),
-            ) {
-                Text("Scrape Unmatched")
-            }
-        }
+        LibraryHeader(
+            title = "TV Shows",
+            detail = filter.describe(shows.size),
+            actionsFocusRequester = headerFocusRequester,
+            hasContentBelow = shows.isNotEmpty(),
+            modifier = Modifier.padding(horizontal = 10.dp),
+            actions = listOf(
+                HeaderAction(
+                    Icons.Default.FilterList, "Genre & filters", active = filter.isActive,
+                    focusRequester = primaryFocusRequester.takeIf { shows.isEmpty() && filter.isActive },
+                ) { showFilterDialog = true },
+                HeaderAction(
+                    Icons.Default.Sync, "Scan & scrape all folders",
+                    focusRequester = primaryFocusRequester.takeIf { shows.isEmpty() && !filter.isActive },
+                ) { viewModel.scanAndScrapeAllLibraryFolders() },
+            ),
+        )
 
         if (shows.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    "No scraped TV shows yet. Mark a TV folder in Files & Sources and scrape with TMDB, or play files directly in Files & Sources.",
+                    if (filter.isActive) "Nothing matches this filter"
+                    else "No scraped TV shows yet. Mark a TV folder in Files & Sources and scrape with TMDB, or play files directly in Files & Sources.",
                     style = MaterialTheme.typography.titleMedium,
                     color = HarborColors.TextSecondary,
                 )
@@ -165,10 +181,10 @@ fun TvShowsScreen(
         } else {
             LazyVerticalGrid(
                 state = showsGridState,
-                columns = GridCells.Fixed(5),
-                contentPadding = PaddingValues(14.dp),
+                columns = GridCells.Fixed(6),
+                contentPadding = PaddingValues(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .focusRequester(primaryFocusRequester)
@@ -204,8 +220,8 @@ fun TvShowsScreen(
                                 .gridEdgeProperties(
                                     index = idx,
                                     totalCount = shows.size,
-                                    columns = 5,
-                                    upTarget = scrapeButtonFocusRequester,
+                                    columns = 6,
+                                    upTarget = headerFocusRequester,
                                 )
                                 .onFocusChanged {
                                     focused = it.isFocused
@@ -256,6 +272,17 @@ fun TvShowsScreen(
                 }
             }
         }
+    }
+
+    if (showFilterDialog) {
+        LibraryFilterDialog(
+            filter = filter,
+            genres = availableGenres,
+            years = emptyList(),
+            matchCount = shows.size,
+            onChange = { filter = it },
+            onDismiss = { showFilterDialog = false },
+        )
     }
 
     LibraryActionHost(
@@ -314,43 +341,36 @@ private fun ShowDetailView(
         }
     }
 
+    LaunchedEffect(show.backdropUrl) { viewModel.ambientArtwork.value = show.backdropUrl }
+
+    val headerFocusRequester = remember { FocusRequester() }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(vertical = 16.dp, horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(top = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .focusRequester(backButtonFocusRequester)
-                        .containFocusEdges(blockUp = true),
-                ) { Text("← Shows") }
-                Text(
-                    text = show.showTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = HarborColors.TextPrimary,
-                )
-            }
-            ViewModeSwitcherButton(
-                currentMode = viewMode,
-                onSelectMode = { viewModel.updateViewMode(screenKey, it) },
-                modifier = Modifier.containFocusEdges(blockUp = true, blockRight = true),
-            )
-        }
+        LibraryHeader(
+            title = show.showTitle,
+            detail = "${seasons.size} season(s)  ·  ${episodes.size} episode(s)",
+            actionsFocusRequester = headerFocusRequester,
+            hasContentBelow = true,
+            modifier = Modifier.padding(horizontal = 10.dp),
+            back = HeaderAction(
+                Icons.AutoMirrored.Filled.ArrowBack, "Back to TV Shows",
+                focusRequester = backButtonFocusRequester,
+                onClick = onBack,
+            ),
+            actions = listOf(
+                HeaderAction(viewMode.icon, "View: ${viewMode.label}") {
+                    viewModel.updateViewMode(screenKey, ViewMode.entries[(viewMode.ordinal + 1) % ViewMode.entries.size])
+                },
+            ),
+        )
 
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 2.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(seasonsFocusRequester)

@@ -7,13 +7,19 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.harbor.tv.data.db.FileBrowserViewMode
 import com.harbor.tv.data.db.ViewMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
 import java.io.IOException
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "harbor_settings")
@@ -87,6 +93,19 @@ enum class HomeHeroStyle(val id: String, val label: String) {
     }
 }
 
+enum class SpotlightTransition(val id: String, val label: String) {
+    FADE("FADE", "Crossfade"),
+    SLIDE("SLIDE", "Slide"),
+    RISE("RISE", "Rise"),
+    ZOOM("ZOOM", "Cinematic Zoom"),
+    NONE("NONE", "Instant");
+
+    companion object {
+        fun fromId(id: String?): SpotlightTransition =
+            entries.firstOrNull { it.id == id } ?: FADE
+    }
+}
+
 enum class HomeRowCardStyle(val id: String, val label: String) {
     POSTER("POSTER", "Poster (2:3)"),
     WIDE("WIDE", "Wide (16:9)");
@@ -145,6 +164,19 @@ data class AppSettings(
     val showNavPlaylists: Boolean = true,
     val showNavSources: Boolean = true,
     val defaultAspectModeId: String = "FIT",
+    val spotlightTransition: SpotlightTransition = SpotlightTransition.FADE,
+    /** Seconds each spotlight title stays up; 0 turns the timer off. */
+    val spotlightSeconds: Int = 12,
+    val spotlightCount: Int = 5,
+    val spotlightCycleWhileFocused: Boolean = true,
+    val ambientEffectsEnabled: Boolean = true,
+    val scanOnLaunch: Boolean = true,
+    val syncEnabled: Boolean = false,
+    val syncSettings: Boolean = true,
+    val syncHistory: Boolean = true,
+    val syncPlaylists: Boolean = true,
+    val syncFolders: Boolean = true,
+    val syncTmdb: Boolean = false,
 )
 
 class SettingsRepository(private val context: Context) {
@@ -185,7 +217,38 @@ class SettingsRepository(private val context: Context) {
         val SHOW_NAV_PLAYLISTS = booleanPreferencesKey("show_nav_playlists")
         val SHOW_NAV_SOURCES = booleanPreferencesKey("show_nav_sources")
         val DEFAULT_ASPECT_MODE = stringPreferencesKey("default_aspect_mode")
+        val SPOTLIGHT_TRANSITION = stringPreferencesKey("spotlight_transition")
+        val SPOTLIGHT_SECONDS = intPreferencesKey("spotlight_seconds")
+        val SPOTLIGHT_COUNT = intPreferencesKey("spotlight_count")
+        val SPOTLIGHT_CYCLE_FOCUSED = booleanPreferencesKey("spotlight_cycle_focused")
+        val AMBIENT_EFFECTS = booleanPreferencesKey("ambient_effects")
+        val SCAN_ON_LAUNCH = booleanPreferencesKey("scan_on_launch")
+        val SYNC_ENABLED = booleanPreferencesKey("sync_enabled")
+        val SYNC_SETTINGS = booleanPreferencesKey("sync_settings")
+        val SYNC_HISTORY = booleanPreferencesKey("sync_history")
+        val SYNC_PLAYLISTS = booleanPreferencesKey("sync_playlists")
+        val SYNC_FOLDERS = booleanPreferencesKey("sync_folders")
+        val SYNC_TMDB = booleanPreferencesKey("sync_tmdb")
     }
+
+    // Shared between TVs through Beacon. An allow-list, so a new setting stays on this TV until someone decides
+    // otherwise. Left out on purpose: eARC, night mode and frame-rate matching (they depend on the TV and its
+    // speakers), visual effects (they depend on the TV's speed), and the sync switches themselves.
+    private val syncedStrings = listOf(
+        Keys.RATING_DISPLAY_MODE, Keys.DEFAULT_AUDIO_LANG, Keys.DEFAULT_SUB_LANG, Keys.SUB_COLOR, Keys.SUB_FONT,
+        Keys.SUB_EDGE, Keys.THEME_PRESET, Keys.DEFAULT_MOVIES_VIEW, Keys.DEFAULT_TV_EPISODES_VIEW,
+        Keys.DEFAULT_SOURCES_VIEW, Keys.DEFAULT_PLAYLISTS_VIEW, Keys.HOME_HERO_STYLE, Keys.HOME_ROW_CARD_STYLE,
+        Keys.DEFAULT_ASPECT_MODE, Keys.SPOTLIGHT_TRANSITION,
+    )
+    private val syncedBooleans = listOf(
+        Keys.HDR_SAFE_OSD, Keys.SUB_OVERRIDE_STYLES, Keys.ULTRAWIDE_SUB_SHIFT, Keys.NEXT_UP_ENABLED,
+        Keys.HOME_SHOW_CONTINUE, Keys.HOME_SHOW_RECENT, Keys.HOME_SHOW_PINNED, Keys.HOME_SHOW_HERO_BADGES,
+        Keys.SHOW_NAV_MOVIES, Keys.SHOW_NAV_TV_SHOWS, Keys.SHOW_NAV_PLAYLISTS, Keys.SHOW_NAV_SOURCES,
+        Keys.SPOTLIGHT_CYCLE_FOCUSED, Keys.SCAN_ON_LAUNCH,
+    )
+    private val syncedFloats = listOf(Keys.SUB_FONT_SIZE, Keys.SUB_OPACITY, Keys.SUB_VERTICAL_OFFSET)
+    private val syncedInts = listOf(Keys.SPOTLIGHT_SECONDS, Keys.SPOTLIGHT_COUNT)
+    private val tmdbStrings = listOf(Keys.TMDB_API_KEY, Keys.TMDB_SESSION_ID, Keys.TMDB_ACCOUNT_NAME)
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data
         .catch { e ->
@@ -202,9 +265,9 @@ class SettingsRepository(private val context: Context) {
             hdrSafeOsdEnabled = prefs[Keys.HDR_SAFE_OSD] ?: true,
             defaultAudioLanguage = prefs[Keys.DEFAULT_AUDIO_LANG] ?: "auto",
             defaultSubtitleLanguage = prefs[Keys.DEFAULT_SUB_LANG] ?: "auto",
-            subtitleFontSizeSp = prefs[Keys.SUB_FONT_SIZE] ?: 24f,
-            subtitleOpacity = prefs[Keys.SUB_OPACITY] ?: 0.75f,
-            subtitleVerticalOffsetFraction = prefs[Keys.SUB_VERTICAL_OFFSET] ?: 0.08f,
+            subtitleFontSizeSp = (prefs[Keys.SUB_FONT_SIZE] ?: 24f).coerceIn(14f, 44f),
+            subtitleOpacity = (prefs[Keys.SUB_OPACITY] ?: 0.75f).coerceIn(0.25f, 1f),
+            subtitleVerticalOffsetFraction = (prefs[Keys.SUB_VERTICAL_OFFSET] ?: 0.08f).coerceIn(0.02f, 0.30f),
             subtitleColor = SubtitleColorPreset.fromId(prefs[Keys.SUB_COLOR]),
             subtitleFont = SubtitleFontPreset.fromId(prefs[Keys.SUB_FONT]),
             subtitleEdge = SubtitleEdgePreset.fromId(prefs[Keys.SUB_EDGE]),
@@ -228,7 +291,52 @@ class SettingsRepository(private val context: Context) {
             showNavPlaylists = prefs[Keys.SHOW_NAV_PLAYLISTS] ?: true,
             showNavSources = prefs[Keys.SHOW_NAV_SOURCES] ?: true,
             defaultAspectModeId = prefs[Keys.DEFAULT_ASPECT_MODE] ?: "FIT",
+            spotlightTransition = SpotlightTransition.fromId(prefs[Keys.SPOTLIGHT_TRANSITION]),
+            spotlightSeconds = (prefs[Keys.SPOTLIGHT_SECONDS] ?: 12).coerceIn(0, 120),
+            spotlightCount = (prefs[Keys.SPOTLIGHT_COUNT] ?: 5).coerceIn(1, 20),
+            spotlightCycleWhileFocused = prefs[Keys.SPOTLIGHT_CYCLE_FOCUSED] ?: true,
+            ambientEffectsEnabled = prefs[Keys.AMBIENT_EFFECTS] ?: true,
+            scanOnLaunch = prefs[Keys.SCAN_ON_LAUNCH] ?: true,
+            syncEnabled = prefs[Keys.SYNC_ENABLED] ?: false,
+            syncSettings = prefs[Keys.SYNC_SETTINGS] ?: true,
+            syncHistory = prefs[Keys.SYNC_HISTORY] ?: true,
+            syncPlaylists = prefs[Keys.SYNC_PLAYLISTS] ?: true,
+            syncFolders = prefs[Keys.SYNC_FOLDERS] ?: true,
+            syncTmdb = prefs[Keys.SYNC_TMDB] ?: false,
         )
+    }
+
+    /** The shared settings that have been set on this TV, as JSON values. */
+    suspend fun exportSynced(): Map<String, JsonPrimitive> = context.settingsDataStore.data.first().let { prefs ->
+        buildMap {
+            syncedStrings.forEach { k -> prefs[k]?.let { put(k.name, JsonPrimitive(it)) } }
+            syncedBooleans.forEach { k -> prefs[k]?.let { put(k.name, JsonPrimitive(it)) } }
+            syncedFloats.forEach { k -> prefs[k]?.let { put(k.name, JsonPrimitive(it)) } }
+            syncedInts.forEach { k -> prefs[k]?.let { put(k.name, JsonPrimitive(it)) } }
+        }
+    }
+
+    suspend fun exportTmdb(): Map<String, JsonPrimitive> = context.settingsDataStore.data.first().let { prefs ->
+        buildMap { tmdbStrings.forEach { k -> prefs[k]?.let { put(k.name, JsonPrimitive(it)) } } }
+    }
+
+    /**
+     * Stores settings from another TV; null removes one. Unknown names and wrong types are dropped: a value of
+     * the wrong type would make every later read of the settings throw.
+     */
+    suspend fun importSynced(values: Map<String, JsonPrimitive?>) = update { prefs ->
+        (syncedStrings + tmdbStrings).forEach { k ->
+            if (k.name in values) values[k.name].let { v -> if (v == null) prefs.remove(k) else if (v.isString) prefs[k] = v.content }
+        }
+        syncedBooleans.forEach { k ->
+            if (k.name in values) values[k.name].let { v -> if (v == null) prefs.remove(k) else v.booleanOrNull?.let { prefs[k] = it } }
+        }
+        syncedFloats.forEach { k ->
+            if (k.name in values) values[k.name].let { v -> if (v == null) prefs.remove(k) else v.floatOrNull?.let { prefs[k] = it } }
+        }
+        syncedInts.forEach { k ->
+            if (k.name in values) values[k.name].let { v -> if (v == null) prefs.remove(k) else v.intOrNull?.let { prefs[k] = it } }
+        }
     }
 
     suspend fun setTmdbApiKey(key: String) = update { it[Keys.TMDB_API_KEY] = key.trim() }
@@ -274,6 +382,19 @@ class SettingsRepository(private val context: Context) {
     suspend fun setShowNavPlaylists(show: Boolean) = update { it[Keys.SHOW_NAV_PLAYLISTS] = show }
     suspend fun setShowNavSources(show: Boolean) = update { it[Keys.SHOW_NAV_SOURCES] = show }
     suspend fun setDefaultAspectModeId(modeId: String) = update { it[Keys.DEFAULT_ASPECT_MODE] = modeId }
+
+    suspend fun setSpotlightTransition(t: SpotlightTransition) = update { it[Keys.SPOTLIGHT_TRANSITION] = t.id }
+    suspend fun setSpotlightSeconds(seconds: Int) = update { it[Keys.SPOTLIGHT_SECONDS] = seconds }
+    suspend fun setSpotlightCount(count: Int) = update { it[Keys.SPOTLIGHT_COUNT] = count }
+    suspend fun setSpotlightCycleWhileFocused(on: Boolean) = update { it[Keys.SPOTLIGHT_CYCLE_FOCUSED] = on }
+    suspend fun setAmbientEffects(on: Boolean) = update { it[Keys.AMBIENT_EFFECTS] = on }
+    suspend fun setScanOnLaunch(on: Boolean) = update { it[Keys.SCAN_ON_LAUNCH] = on }
+    suspend fun setSyncEnabled(on: Boolean) = update { it[Keys.SYNC_ENABLED] = on }
+    suspend fun setSyncSettings(on: Boolean) = update { it[Keys.SYNC_SETTINGS] = on }
+    suspend fun setSyncHistory(on: Boolean) = update { it[Keys.SYNC_HISTORY] = on }
+    suspend fun setSyncPlaylists(on: Boolean) = update { it[Keys.SYNC_PLAYLISTS] = on }
+    suspend fun setSyncFolders(on: Boolean) = update { it[Keys.SYNC_FOLDERS] = on }
+    suspend fun setSyncTmdb(on: Boolean) = update { it[Keys.SYNC_TMDB] = on }
 
     private suspend fun update(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.settingsDataStore.edit(block)

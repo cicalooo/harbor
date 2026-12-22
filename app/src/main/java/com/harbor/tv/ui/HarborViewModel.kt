@@ -2,6 +2,7 @@ package com.harbor.tv.ui
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
@@ -32,6 +33,7 @@ import com.harbor.tv.data.settings.HarborThemePreset
 import com.harbor.tv.data.settings.HomeHeroStyle
 import com.harbor.tv.data.settings.HomeRowCardStyle
 import com.harbor.tv.data.settings.RatingDisplayMode
+import com.harbor.tv.data.settings.SpotlightTransition
 import com.harbor.tv.metadata.FilenameParser
 import com.harbor.tv.metadata.TmdbAuthToken
 import com.harbor.tv.metadata.TmdbScraper
@@ -86,6 +88,8 @@ sealed interface TmdbRatingTarget {
 
 /** A file TMDB could not match is asked about again after this long (titles get added to TMDB over time). */
 private const val RETRY_UNMATCHED_AFTER_MS = 7L * 24 * 60 * 60 * 1000
+
+private const val AUTO_SCAN_INTERVAL_MS = 30L * 60 * 1000
 
 /** Home "Recently Added" card: a movie, or a whole series (never a single episode, whose still could spoil it). */
 sealed interface HomeRecentEntry {
@@ -228,6 +232,39 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    val syncStatus: StateFlow<String> = app.beaconSync.status
+
+    /** Artwork behind the current screen; screens set it, the app draws it blurred. */
+    val ambientArtwork = MutableStateFlow("")
+
+    private var lastAutoScanAt = 0L
+
+    /** Work that runs while Harbor is on screen: catch up with other TVs, look for new media, then stay in sync. */
+    suspend fun runWhileVisible() {
+        try {
+            app.beaconSync.syncIfEnabled()
+            autoScanLibrary()
+            app.beaconSync.run()
+        } finally {
+            app.beaconSync.flush()
+        }
+    }
+
+    /** Scans the marked folders on launch, staying silent unless something new was matched. */
+    private suspend fun autoScanLibrary() {
+        if (!app.settingsRepository.settingsFlow.first().scanOnLaunch) return
+        val now = SystemClock.elapsedRealtime()
+        // Android keeps Harbor in memory, so coming back to it counts as a launch, but not every few minutes
+        if (lastAutoScanAt != 0L && now - lastAutoScanAt < AUTO_SCAN_INTERVAL_MS) return
+        lastAutoScanAt = now
+        viewModelScope.launch {
+            val added = db.libraryFolderDao().getAll().sumOf { folder ->
+                indexThenScrape(folder.folderPath, startStatus = null) { app.sourceRepository.indexLibraryFolder(folder) }
+            }
+            if (added > 0) showStatus("Added $added new title(s) to your library")
+        }
+    }
+
     fun clearStatusBanner() {
         _statusBanner.value = null
     }
@@ -353,18 +390,21 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteSource(sourceId: String) {
         viewModelScope.launch {
-            db.withTransaction {
-                val fps = db.mediaItemDao().getFingerprintsBySource(sourceId)
-                if (fps.isNotEmpty()) {
-                    fps.chunked(500).forEach { chunk ->
-                        db.metadataDao().deleteByFingerprints(chunk)
-                        db.playbackStateDao().deleteByFingerprints(chunk)
-                        db.playlistDao().removeEntriesByFingerprints(chunk)
+            app.beaconSync.whilePaused {
+                db.withTransaction {
+                    val fps = db.mediaItemDao().getFingerprintsBySource(sourceId)
+                    if (fps.isNotEmpty()) {
+                        fps.chunked(500).forEach { chunk ->
+                            db.metadataDao().deleteByFingerprints(chunk)
+                            db.playbackStateDao().deleteByFingerprints(chunk)
+                            db.playlistDao().removeEntriesByFingerprints(chunk)
+                        }
                     }
+                    db.mediaSourceDao().deleteById(sourceId)
+                    db.mediaItemDao().deleteBySource(sourceId)
+                    db.libraryFolderDao().deleteBySource(sourceId)
+                    db.syncBaseDao().clear()
                 }
-                db.mediaSourceDao().deleteById(sourceId)
-                db.mediaItemDao().deleteBySource(sourceId)
-                db.libraryFolderDao().deleteBySource(sourceId)
             }
             if (_sourcesUi.value.activeSource?.id == sourceId) {
                 closeSourceBrowser()
@@ -707,24 +747,28 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /** Every folder scan goes through here: one scan at a time, index, then ask TMDB only about files without metadata. */
+    /**
+     * Every folder scan goes through here: one scan at a time, index, then ask TMDB only about files without metadata.
+     * Returns how many files were matched. A null [startStatus] keeps the whole scan silent.
+     */
     private suspend fun indexThenScrape(
         folderLabel: String,
-        startStatus: String,
+        startStatus: String?,
         busyStatus: String = "A library scan/scrape is already in progress.",
         index: suspend () -> List<MediaItemEntity>,
-    ) {
+    ): Int {
+        val report: (String) -> Unit = { if (startStatus != null) showStatus(it) }
         if (!scrapeMutex.tryLock()) {
-            showStatus(busyStatus)
-            return
+            report(busyStatus)
+            return 0
         }
         try {
-            showStatus(startStatus)
+            startStatus?.let(::showStatus)
             val items = suspendRunCatching { index() }.getOrElse { emptyList() }
             val key = app.settingsRepository.settingsFlow.first().tmdbApiKey
             if (key.isBlank()) {
-                showStatus("Indexed ${items.size} file(s) from \"$folderLabel\" (add TMDB key in Settings to scrape metadata)")
-                return
+                report("Indexed ${items.size} file(s) from \"$folderLabel\" (add TMDB key in Settings to scrape metadata)")
+                return 0
             }
             val withMetadata = HashSet<String>()
             items.map { it.fingerprint }.chunked(500).forEach { chunk ->
@@ -732,19 +776,20 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
             }
             val retryBefore = System.currentTimeMillis() - RETRY_UNMATCHED_AFTER_MS
             val toScrape = items.filter { it.fingerprint !in withMetadata && it.scrapeAttemptEpoch < retryBefore }
-            val scraped = scrapeAndRemember(toScrape, key, "Scraping $folderLabel")
+            val scraped = scrapeAndRemember(toScrape, key, "Scraping $folderLabel".takeIf { startStatus != null })
             refreshCurrentSourcesMetadataInPlace()
-            showStatus("Indexed ${items.size} file(s) from \"$folderLabel\", scraped $scraped with TMDB")
+            report("Indexed ${items.size} file(s) from \"$folderLabel\", scraped $scraped with TMDB")
+            return scraped
         } finally {
             scrapeMutex.unlock()
         }
     }
 
     /** Scrapes [items]. Files TMDB found no match for are not asked about again for [RETRY_UNMATCHED_AFTER_MS]. */
-    private suspend fun scrapeAndRemember(items: List<MediaItemEntity>, key: String, progressLabel: String): Int {
+    private suspend fun scrapeAndRemember(items: List<MediaItemEntity>, key: String, progressLabel: String?): Int {
         if (items.isEmpty()) return 0
         val outcome = app.tmdbScraper.scrapeUnmatched(items, key) { done, total ->
-            _statusBanner.value = "$progressLabel ($done/$total)..."
+            if (progressLabel != null) _statusBanner.value = "$progressLabel ($done/$total)..."
         }
         val now = System.currentTimeMillis()
         outcome.unmatchedFingerprints.chunked(500).forEach { db.mediaItemDao().markScrapeAttempted(it, now) }
@@ -1646,6 +1691,25 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
     fun setShowNavSources(show: Boolean) = viewModelScope.launch {
         app.settingsRepository.setShowNavSources(show)
     }
+
+    fun setSpotlightTransition(t: SpotlightTransition) = viewModelScope.launch { app.settingsRepository.setSpotlightTransition(t) }
+    fun setSpotlightSeconds(seconds: Int) = viewModelScope.launch { app.settingsRepository.setSpotlightSeconds(seconds) }
+    fun setSpotlightCount(count: Int) = viewModelScope.launch { app.settingsRepository.setSpotlightCount(count) }
+    fun setSpotlightCycleWhileFocused(on: Boolean) = viewModelScope.launch {
+        app.settingsRepository.setSpotlightCycleWhileFocused(on)
+    }
+    fun setAmbientEffects(on: Boolean) = viewModelScope.launch { app.settingsRepository.setAmbientEffects(on) }
+    fun setScanOnLaunch(on: Boolean) = viewModelScope.launch { app.settingsRepository.setScanOnLaunch(on) }
+    fun setSyncSettings(on: Boolean) = viewModelScope.launch { app.settingsRepository.setSyncSettings(on) }
+    fun setSyncHistory(on: Boolean) = viewModelScope.launch { app.settingsRepository.setSyncHistory(on) }
+    fun setSyncPlaylists(on: Boolean) = viewModelScope.launch { app.settingsRepository.setSyncPlaylists(on) }
+    fun setSyncFolders(on: Boolean) = viewModelScope.launch { app.settingsRepository.setSyncFolders(on) }
+    fun setSyncTmdb(on: Boolean) = viewModelScope.launch { app.settingsRepository.setSyncTmdb(on) }
+    fun setSyncEnabled(on: Boolean) = viewModelScope.launch {
+        app.settingsRepository.setSyncEnabled(on)
+        app.beaconSync.syncIfEnabled()
+    }
+    fun syncNow() = viewModelScope.launch { app.beaconSync.syncIfEnabled(everything = true) }
 
     fun refreshCacheSize() {
         viewModelScope.launch(Dispatchers.IO) {

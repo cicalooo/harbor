@@ -15,7 +15,7 @@ enum class ShortBackOutcome {
 
 enum class HoldBackOutcome {
     EXIT_APP,
-    FOCUS_RAIL,
+    GO_HOME,
     NONE,
 }
 
@@ -39,13 +39,9 @@ fun resolveRootShortBack(
 
 fun resolveRootHoldBack(
     currentDest: NavDest,
-    railFocused: Boolean,
     playerMode: PlayerDisplayMode,
 ): HoldBackOutcome = when {
-    playerMode == PlayerDisplayMode.FULLSCREEN ->
-        HoldBackOutcome.NONE
-    currentDest == NavDest.HOME || railFocused ->
-        HoldBackOutcome.EXIT_APP
-    else ->
-        HoldBackOutcome.FOCUS_RAIL
+    playerMode == PlayerDisplayMode.FULLSCREEN -> HoldBackOutcome.NONE
+    currentDest == NavDest.HOME -> HoldBackOutcome.EXIT_APP
+    else -> HoldBackOutcome.GO_HOME
 }
