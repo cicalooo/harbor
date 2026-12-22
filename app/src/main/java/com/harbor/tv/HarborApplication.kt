@@ -19,6 +19,7 @@ import com.harbor.tv.sources.smb.SmbClientManager
 import com.harbor.tv.sources.upnp.ContentDirectoryClient
 import com.harbor.tv.sources.upnp.SsdpDiscoveryClient
 import com.harbor.tv.sources.usb.UsbStorageBrowser
+import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -76,6 +77,7 @@ class HarborApplication : Application(), SingletonImageLoader.Factory {
         TmdbScraper(
             metadataDaoProvider = { database.metadataDao() },
             http = okHttpClient,
+            language = { settingsRepository.settingsFlow.first().tmdbLanguage },
         )
     }
 

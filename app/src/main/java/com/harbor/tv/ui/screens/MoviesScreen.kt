@@ -45,7 +45,7 @@ import com.harbor.tv.ui.components.LibraryHeader
 import com.harbor.tv.ui.components.MediaLibraryView
 import com.harbor.tv.ui.components.allGenres
 import com.harbor.tv.ui.components.icon
-import com.harbor.tv.ui.components.parseGenres
+import com.harbor.tv.ui.components.parseNames
 import com.harbor.tv.ui.components.rememberLibraryActionState
 import com.harbor.tv.ui.components.requestFocusWithRetry
 import com.harbor.tv.ui.theme.HarborColors
@@ -76,7 +76,7 @@ fun MoviesScreen(
     val libraryFocusRequester = primaryFocusRequester
 
     val genresByFingerprint = remember(allMovies) {
-        allMovies.associate { it.item.fingerprint to parseGenres(it.metadata?.genresJson) }
+        allMovies.associate { it.item.fingerprint to parseNames(it.metadata?.genresJson) }
     }
     val availableGenres = remember(genresByFingerprint) { allGenres(genresByFingerprint.values) }
 
@@ -89,13 +89,21 @@ fun MoviesScreen(
 
     val filtered = remember(allMovies, genresByFingerprint, filter, sortOrder) {
         allMovies
-            .filter { filter.matches(it.isWatched, genresByFingerprint[it.item.fingerprint].orEmpty(), it.displayYear) }
+            .filter {
+                filter.matches(
+                    it.isWatched, genresByFingerprint[it.item.fingerprint].orEmpty(), it.displayYear,
+                    it.item.resolution, it.item.hdrFormat,
+                )
+            }
             .let { list ->
                 when (sortOrder) {
                     SortOrder.TITLE_ASC -> list.sortedBy { it.displayTitle.lowercase() }
                     SortOrder.DATE_ADDED_DESC -> list.sortedByDescending { it.item.dateAddedEpoch }
                     SortOrder.YEAR_DESC -> list.sortedByDescending { it.displayYear ?: 0 }
                     SortOrder.RATING_DESC -> list.sortedByDescending { it.metadata?.rating ?: 0f }
+                    // Unknown lengths go last
+                    SortOrder.LENGTH_ASC -> list.sortedBy { it.effectiveDurationMs.takeIf { ms -> ms > 0L } ?: Long.MAX_VALUE }
+                    SortOrder.LAST_WATCHED_DESC -> list.sortedByDescending { it.playbackState?.lastPlayedEpoch ?: 0L }
                 }
             }
     }
@@ -172,6 +180,7 @@ fun MoviesScreen(
             filter = filter,
             genres = availableGenres,
             years = availableYears,
+            showPicture = true,
             matchCount = filtered.size,
             onChange = { filter = it },
             onDismiss = { showFilterDialog = false },

@@ -156,12 +156,31 @@ private fun HeaderIcon(
     }
 }
 
-data class LibraryFilter(val unwatchedOnly: Boolean = false, val genre: String? = null, val year: Int? = null) {
-    val isActive get() = unwatchedOnly || genre != null || year != null
+private fun decadeOf(year: Int) = year / 10 * 10
 
-    fun matches(isWatched: Boolean, genres: Set<String>, itemYear: Int?): Boolean =
+data class LibraryFilter(
+    val unwatchedOnly: Boolean = false,
+    val genre: String? = null,
+    val year: Int? = null,
+    val decade: Int? = null,
+    val only4k: Boolean = false,
+    val onlyHdr: Boolean = false,
+) {
+    val isActive get() = this != LibraryFilter()
+
+    fun matches(
+        isWatched: Boolean,
+        genres: Set<String>,
+        itemYear: Int?,
+        resolution: String = "",
+        hdrFormat: String = "",
+    ): Boolean =
         (!unwatchedOnly || !isWatched) &&
             (year == null || itemYear == year) &&
+            (decade == null || itemYear?.let(::decadeOf) == decade) &&
+            // Servers may report the size in pixels instead of a name
+            (!only4k || resolution.contains("4K", ignoreCase = true) || "2160" in resolution) &&
+            (!onlyHdr || hdrFormat.isNotBlank()) &&
             (genre == null || genres.any { it.equals(genre, ignoreCase = true) })
 
     /** Shown next to the page title, so an active filter is never a mystery. */
@@ -170,12 +189,16 @@ data class LibraryFilter(val unwatchedOnly: Boolean = false, val genre: String? 
         search.takeIf { it.isNotBlank() }?.let { "\"$it\"" },
         "Unwatched".takeIf { unwatchedOnly },
         genre,
+        decade?.takeIf { year == null }?.let { "${it}s" },
         year?.toString(),
+        "4K".takeIf { only4k },
+        "HDR".takeIf { onlyHdr },
     ).joinToString("  ·  ")
 }
 
-fun parseGenres(genresJson: String?): Set<String> =
-    runCatching { Json.decodeFromString<List<String>>(genresJson ?: "[]") }.getOrDefault(emptyList())
+/** Genres or cast, in the stored order. */
+fun parseNames(namesJson: String?): Set<String> =
+    runCatching { Json.decodeFromString<List<String>>(namesJson ?: "[]") }.getOrDefault(emptyList())
         .map { it.trim() }.filter { it.isNotBlank() }.toSet()
 
 fun allGenres(sets: Collection<Set<String>>): List<String> =
@@ -188,6 +211,7 @@ fun LibraryFilterDialog(
     filter: LibraryFilter,
     genres: List<String>,
     years: List<Int>,
+    showPicture: Boolean = false,
     matchCount: Int,
     onChange: (LibraryFilter) -> Unit,
     onDismiss: () -> Unit,
@@ -244,6 +268,12 @@ fun LibraryFilterDialog(
                         onClick = { onChange(filter.copy(unwatchedOnly = true)) },
                     ) { Text("Unwatched") }
                 }
+                if (showPicture) {
+                    FilterSection("Picture") {
+                        FilterChip(selected = filter.only4k, onClick = { onChange(filter.copy(only4k = !filter.only4k)) }) { Text("4K") }
+                        FilterChip(selected = filter.onlyHdr, onClick = { onChange(filter.copy(onlyHdr = !filter.onlyHdr)) }) { Text("HDR") }
+                    }
+                }
                 if (genres.isNotEmpty()) {
                     FilterSection("Genre") {
                         FilterChip(selected = filter.genre == null, onClick = { onChange(filter.copy(genre = null)) }) { Text("Any") }
@@ -255,10 +285,22 @@ fun LibraryFilterDialog(
                         }
                     }
                 }
+                val decades = years.map(::decadeOf).distinct()
+                if (decades.size > 1) {
+                    FilterSection("Decade") {
+                        FilterChip(selected = filter.decade == null, onClick = { onChange(filter.copy(decade = null)) }) { Text("Any") }
+                        decades.forEach { decade ->
+                            FilterChip(
+                                selected = decade == filter.decade,
+                                onClick = { onChange(filter.copy(decade = decade, year = filter.year?.takeIf { decadeOf(it) == decade })) },
+                            ) { Text("${decade}s") }
+                        }
+                    }
+                }
                 if (years.isNotEmpty()) {
                     FilterSection("Year") {
                         FilterChip(selected = filter.year == null, onClick = { onChange(filter.copy(year = null)) }) { Text("Any") }
-                        years.forEach { year ->
+                        years.filter { filter.decade == null || decadeOf(it) == filter.decade }.forEach { year ->
                             FilterChip(selected = year == filter.year, onClick = { onChange(filter.copy(year = year)) }) { Text("$year") }
                         }
                     }
@@ -281,4 +323,19 @@ private fun FilterSection(title: String, chips: @Composable () -> Unit) {
                 .padding(4.dp),
         ) { chips() }
     }
+}
+
+/** The main cast, when TMDB gave one. */
+@Composable
+fun CastLine(castJson: String?, modifier: Modifier = Modifier, maxLines: Int = 1) {
+    val names = remember(castJson) { parseNames(castJson) }
+    if (names.isEmpty()) return
+    Text(
+        text = "With ${names.joinToString(", ")}",
+        style = MaterialTheme.typography.bodyMedium,
+        color = HarborColors.TextPrimary,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
 }

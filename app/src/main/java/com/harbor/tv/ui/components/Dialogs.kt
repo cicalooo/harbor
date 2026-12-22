@@ -545,6 +545,7 @@ fun MediaDetailDialog(
                             color = HarborColors.TextSecondary,
                             maxLines = 5,
                         )
+                        CastLine(item.metadata?.castJson, maxLines = 2)
                     }
                 }
                 val btnScale = ButtonDefaults.scale(focusedScale = 1.03f)

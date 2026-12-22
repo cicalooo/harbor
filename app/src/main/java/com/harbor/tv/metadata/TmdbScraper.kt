@@ -1,6 +1,7 @@
 package com.harbor.tv.metadata
 
 import com.harbor.tv.data.db.MediaItemEntity
+import com.harbor.tv.data.db.MediaItemWithDetails
 import com.harbor.tv.data.db.MediaKind
 import com.harbor.tv.data.db.MetadataDao
 import com.harbor.tv.data.db.MetadataEntity
@@ -52,10 +53,14 @@ data class ScrapeOutcome(val matched: Int, val unmatchedFingerprints: List<Strin
 class TmdbScraper(
     private val metadataDaoProvider: () -> MetadataDao,
     private val http: OkHttpClient,
+    private val language: suspend () -> String = { ENGLISH },
 ) {
     private val metadataDao: MetadataDao
         get() = metadataDaoProvider()
     companion object {
+        /** TMDB's own default, so it's the one language never asked for. */
+        const val ENGLISH = "en"
+        private const val GIVE_UP_AFTER = 5
         private const val BASE_URL = "https://api.themoviedb.org/3"
         private const val IMG_POSTER_THUMB = "https://image.tmdb.org/t/p/w185"
         private const val IMG_POSTER = "https://image.tmdb.org/t/p/w500"
@@ -133,15 +138,79 @@ class TmdbScraper(
         key: String,
         vararg params: Pair<String, Any?>,
         allow404AsNull: Boolean = false,
+        lang: String? = null,
     ): T? {
-        var resp = send("GET", url, key, params.toList())
+        val query = params.toList() + ("language" to (lang ?: language()).takeIf { it != ENGLISH })
+        var resp = send("GET", url, key, query)
         if (resp.code == 429) {
             delay((resp.retryAfterSec?.coerceIn(1L, 5L) ?: 2L) * 1000L)
-            resp = send("GET", url, key, params.toList())
+            resp = send("GET", url, key, query)
         }
         if (allow404AsNull && resp.code == 404) return null
         ensureSuccess(resp)
         return json.decodeFromString<T>(resp.body)
+    }
+
+    /** TMDB leaves the description empty when nobody has translated it. */
+    private suspend fun overviewOrEnglish(url: String, key: String, overview: String?): String = overview.orEmpty().ifBlank {
+        if (language() == ENGLISH) return@ifBlank ""
+        suspendRunCatching { getJsonOrNull<TmdbOverview>(url, key, lang = ENGLISH) }.getOrNull()?.overview.orEmpty()
+    }
+
+    private suspend fun fetchMovie(id: Int, key: String): TmdbMovieDetails? {
+        val url = "$BASE_URL/movie/$id"
+        return getJsonOrNull<TmdbMovieDetails>(url, key, "append_to_response" to "credits", allow404AsNull = true)
+            ?.let { it.copy(overview = overviewOrEnglish(url, key, it.overview)) }
+    }
+
+    private suspend fun fetchShow(id: Int, key: String): TmdbTvDetails? {
+        val url = "$BASE_URL/tv/$id"
+        return getJsonOrNull<TmdbTvDetails>(url, key, "append_to_response" to "credits", allow404AsNull = true)
+            ?.let { it.copy(overview = overviewOrEnglish(url, key, it.overview)) }
+    }
+
+    /** Success(null) means TMDB doesn't have the episode; failure means the lookup itself failed. */
+    private suspend fun fetchEpisode(showId: Int, item: MediaItemEntity, key: String): Result<TmdbEpisodeDetails?> = suspendRunCatching {
+        val url = "$BASE_URL/tv/$showId/season/${item.seasonNumber ?: 1}/episode/${item.episodeNumber ?: 1}"
+        getJsonOrNull<TmdbEpisodeDetails>(url, key, allow404AsNull = true)
+            ?.let { it.copy(overview = overviewOrEnglish(url, key, it.overview)) }
+    }
+
+    /**
+     * Fetches titles that already have a match again, for example in another language. The match, your own names and
+     * your ratings stay, and a title that can't be fetched keeps what it had. Returns how many were updated.
+     */
+    suspend fun refreshMatched(
+        items: List<MediaItemWithDetails>,
+        apiKeyOrToken: String,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null,
+    ): Int {
+        val (episodes, films) = items.partition { it.metadata?.tmdbMediaType == "tv" }
+        var updated = 0
+        var done = 0
+        var failuresInARow = 0
+        fun record(result: Result<Int>, size: Int) {
+            updated += result.getOrDefault(0)
+            failuresInARow = if (result.getOrDefault(0) > 0) 0 else failuresInARow + 1
+            done += size
+            onProgress?.invoke(done, items.size)
+        }
+        for (film in films) {
+            val id = film.metadata?.tmdbId?.takeIf { it > 0 } ?: continue
+            record(scrapeMovieByTmdbId(film.item, id, apiKeyOrToken).map { 1 }, 1)
+            if (failuresInARow >= GIVE_UP_AFTER) return updated // Offline, most likely
+            delay(80)
+        }
+        for ((showId, ofShow) in episodes.groupBy { it.metadata?.tmdbShowId ?: 0 }) {
+            if (showId <= 0) continue
+            val before = done
+            val result = scrapeEpisodesByShowTmdbId(ofShow.map { it.item }, showId, apiKeyOrToken) { n, _ ->
+                onProgress?.invoke(before + n, items.size)
+            }
+            record(result, ofShow.size)
+            if (failuresInARow >= GIVE_UP_AFTER) return updated
+        }
+        return updated
     }
 
     suspend fun testApiKey(apiKeyOrToken: String): Result<String> = suspendRunCatching {
@@ -228,7 +297,7 @@ class TmdbScraper(
     ): Result<MetadataEntity> = suspendRunCatching {
         val key = apiKeyOrToken.trim()
         require(key.isNotBlank()) { "Set your TMDB API key in Settings first." }
-        val details = getJsonOrNull<TmdbMovieDetails>("$BASE_URL/movie/$tmdbId", key, "append_to_response" to "credits") ?: error("TMDB movie not found")
+        val details = fetchMovie(tmdbId, key) ?: error("TMDB movie not found")
         val fresh = details.toMetadataEntity(
             fingerprint = item.fingerprint,
             fallbackTitle = item.parsedTitle.ifBlank { item.title },
@@ -245,22 +314,21 @@ class TmdbScraper(
     ): Result<Int> = suspendRunCatching {
         val key = apiKeyOrToken.trim()
         require(key.isNotBlank()) { "Set your TMDB API key in Settings first." }
-        val show = getJsonOrNull<TmdbTvDetails>("$BASE_URL/tv/$showTmdbId", key, "append_to_response" to "credits") ?: error("TMDB show not found")
+        val show = fetchShow(showTmdbId, key) ?: error("TMDB show not found")
         var updated = 0
         episodes.forEachIndexed { idx, ep ->
-            val season = ep.seasonNumber ?: 1
-            val episode = ep.episodeNumber ?: 1
-            val epDetails = suspendRunCatching {
-                getJsonOrNull<TmdbEpisodeDetails>("$BASE_URL/tv/${show.id}/season/$season/episode/$episode", key, allow404AsNull = true)
-            }.getOrNull()
-            val fresh = show.toEpisodeMetadataEntity(
-                item = ep,
-                epDetails = epDetails,
-                fallbackTitle = ep.parsedTitle.ifBlank { ep.title },
-                fallbackYear = ep.parsedYear,
-            )
-            upsertPreservingCustomFields(fresh)
-            updated++
+            val epDetails = fetchEpisode(show.id, ep, key)
+            // A dropped connection must not blank the name and picture this episode already has
+            if (epDetails.isSuccess || metadataDao.getByFingerprint(ep.fingerprint)?.tmdbShowId != show.id) {
+                val fresh = show.toEpisodeMetadataEntity(
+                    item = ep,
+                    epDetails = epDetails.getOrNull(),
+                    fallbackTitle = ep.parsedTitle.ifBlank { ep.title },
+                    fallbackYear = ep.parsedYear,
+                )
+                upsertPreservingCustomFields(fresh)
+                updated++
+            }
             onProgress?.invoke(idx + 1, episodes.size)
             if (idx < episodes.lastIndex) delay(80)
         }
@@ -452,7 +520,7 @@ class TmdbScraper(
                 null
             }
             ?: return null
-        val details = getJsonOrNull<TmdbMovieDetails>("$BASE_URL/movie/${hit.id}", key, "append_to_response" to "credits", allow404AsNull = true) ?: return null
+        val details = fetchMovie(hit.id, key) ?: return null
 
         return details.toMetadataEntity(
             fingerprint = item.fingerprint,
@@ -469,7 +537,7 @@ class TmdbScraper(
     ): MetadataEntity? {
         val cleanShowTitle = showTitle.trim()
         if (cleanShowTitle.isBlank()) return null
-        val cacheKey = "${cleanShowTitle.lowercase()}_${year ?: 0}"
+        val cacheKey = "${language()}_${cleanShowTitle.lowercase()}_${year ?: 0}"
         val show = showCache[cacheKey] ?: run {
             val searchWithYear = getJsonOrNull<TmdbSearchResponse>("$BASE_URL/search/tv", key, "query" to cleanShowTitle, "first_air_date_year" to year)
 
@@ -481,20 +549,14 @@ class TmdbScraper(
                 }
                 ?: return@run null
 
-            getJsonOrNull<TmdbTvDetails>("$BASE_URL/tv/${hit.id}", key, "append_to_response" to "credits", allow404AsNull = true)?.also { fetched ->
+            fetchShow(hit.id, key)?.also { fetched ->
                 putShowCache(cacheKey, fetched)
             }
         } ?: return null
 
-        val season = item.seasonNumber ?: 1
-        val episode = item.episodeNumber ?: 1
-        val epDetails = suspendRunCatching {
-            getJsonOrNull<TmdbEpisodeDetails>("$BASE_URL/tv/${show.id}/season/$season/episode/$episode", key, allow404AsNull = true)
-        }.getOrNull()
-
         return show.toEpisodeMetadataEntity(
             item = item,
-            epDetails = epDetails,
+            epDetails = fetchEpisode(show.id, item, key).getOrNull(),
             fallbackTitle = showTitle,
             fallbackYear = year,
         )
@@ -579,6 +641,9 @@ class TmdbScraper(
     private data class TmdbCredits(
         val cast: List<TmdbCastMember> = emptyList(),
     )
+
+    @Serializable
+    private data class TmdbOverview(val overview: String? = null)
 
     @Serializable
     private data class TmdbMovieDetails(

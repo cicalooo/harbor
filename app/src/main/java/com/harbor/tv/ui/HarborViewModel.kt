@@ -23,6 +23,7 @@ import com.harbor.tv.data.db.PlaylistEntity
 import com.harbor.tv.data.db.PlaylistEntryEntity
 import com.harbor.tv.data.db.PlaylistWithCount
 import com.harbor.tv.data.db.ShowSummary
+import com.harbor.tv.data.db.TitleName
 import com.harbor.tv.data.db.SortOrder
 import com.harbor.tv.data.db.ViewMode
 import com.harbor.tv.data.db.ViewPreferenceEntity
@@ -55,8 +56,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -82,6 +87,21 @@ internal fun episodeRequest(episodes: List<MediaItemWithDetails>, item: MediaIte
     val idx = queue.indexOfFirst { it.item.fingerprint == item.item.fingerprint }
     return if (idx >= 0) PlaybackRequest(queue, idx, resume) else null
 }
+
+/** Films or episodes in one search row. Together they stay under SQLite's limit of 999 values in a query. */
+private const val SEARCH_ROW_LIMIT = 150
+
+/** [query] is what these results answer, so the page can tell "nothing found" from "still looking". */
+data class SearchResults(
+    val query: String = "",
+    val films: List<MediaItemWithDetails> = emptyList(),
+    val shows: List<ShowSummary> = emptyList(),
+    val episodes: List<MediaItemWithDetails> = emptyList(),
+) {
+    val isEmpty get() = films.isEmpty() && shows.isEmpty() && episodes.isEmpty()
+}
+
+data class PendingShow(val showKey: String, val fromSearch: Boolean)
 
 sealed interface TmdbRatingTarget {
     data class Movie(val item: MediaItemWithDetails) : TmdbRatingTarget
@@ -191,14 +211,49 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
     ) { movies, showList -> mergeHomeRecent(movies, showList) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** Show to open when TV Shows is entered next (set by a Home series card). */
-    private var pendingShowKey: String? = null
+    val searchQuery = MutableStateFlow("")
 
-    fun requestOpenShow(showKey: String) {
-        pendingShowKey = showKey
+    /** Every title with its [searchKey], worked out once instead of at every letter. Null until loaded. */
+    private val titleKeys: StateFlow<List<Pair<TitleName, String>>?> = HarborDatabase.dbEpoch
+        .flatMapLatest { db.mediaItemDao().observeTitleNames() }
+        .map { names -> names.map { it to searchKey(it.name) } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val searchResults: StateFlow<SearchResults> = searchQuery
+        .map { it.trim() }
+        .distinctUntilChanged()
+        .flatMapLatest { q ->
+            if (q.isEmpty()) return@flatMapLatest flowOf(SearchResults())
+            delay(150L) // Between key presses
+            val key = searchKey(q)
+            combine(titleKeys.filterNotNull(), shows) { titles, allShows ->
+                val hits = titles.mapNotNull { (title, titleKey) -> searchRank(titleKey, key)?.let { Triple(it, titleKey, title) } }
+                    .sortedWith(compareBy({ it.first }, { it.second }))
+                    .map { it.third }
+                val (films, episodes) = hits.partition { it.mediaType == MediaKind.MOVIE }
+                val foundShows = allShows.mapNotNull { show -> searchRank(searchKey(show.showTitle), key)?.let { it to show } }
+                    .sortedBy { it.first }
+                    .map { it.second }
+                Triple(films.take(SEARCH_ROW_LIMIT), episodes.take(SEARCH_ROW_LIMIT), foundShows)
+            }.flatMapLatest { (films, episodes, foundShows) ->
+                db.mediaItemDao().observeByFingerprints((films + episodes).map { it.fingerprint }).map { loaded ->
+                    val byId = loaded.associateBy { it.item.fingerprint }
+                    SearchResults(q, films.mapNotNull { byId[it.fingerprint] }, foundShows, episodes.mapNotNull { byId[it.fingerprint] })
+                }
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SearchResults())
+
+    /** Show to open when TV Shows is entered next (set by a series card on Home or in Search). */
+    private var pendingShow: PendingShow? = null
+
+    fun requestOpenShow(showKey: String, fromSearch: Boolean = false) {
+        pendingShow = PendingShow(showKey, fromSearch)
     }
 
-    fun consumePendingShowKey(): String? = pendingShowKey.also { pendingShowKey = null }
+    fun consumePendingShow(): PendingShow? = pendingShow.also { pendingShow = null }
 
     val playlists: StateFlow<List<PlaylistWithCount>> = HarborDatabase.dbEpoch
         .flatMapLatest { db.playlistDao().observePlaylistsWithCount() }
@@ -806,6 +861,32 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
         return outcome.matched
     }
 
+    /** Fetches every matched title again, so a new TMDB language reaches the whole library. */
+    fun refreshMatchedTitles() = viewModelScope.launch {
+        val key = app.settingsRepository.settingsFlow.first().tmdbApiKey
+        if (key.isBlank()) {
+            showStatus("Set your TMDB API key in Settings first.")
+            return@launch
+        }
+        if (!scrapeMutex.tryLock()) {
+            showStatus("A library scan/scrape is already in progress.")
+            return@launch
+        }
+        try {
+            val items = db.mediaItemDao().getMatched()
+            val updated = app.tmdbScraper.refreshMatched(items, key) { done, total ->
+                _statusBanner.value = "Refreshing titles ($done/$total)..."
+            }
+            refreshCurrentSourcesMetadataInPlace()
+            showStatus(
+                if (updated == items.size) "Refreshed $updated title(s)"
+                else "Refreshed $updated of ${items.size} title(s). The others keep the details they had.",
+            )
+        } finally {
+            scrapeMutex.unlock()
+        }
+    }
+
     fun scanAndScrapeAllLibraryFolders(contentTypeFilter: String? = null) {
         viewModelScope.launch {
             if (!scrapeMutex.tryLock()) {
@@ -1041,6 +1122,7 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
     fun setAutoFrameRate(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setAutoFrameRate(enabled) }
     fun setHdrSafeOsd(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setHdrSafeOsd(enabled) }
     fun setNextUp(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setNextUpEnabled(enabled) }
+    fun setTmdbLanguage(lang: String) = viewModelScope.launch { app.settingsRepository.setTmdbLanguage(lang) }
     fun setDefaultAudioLanguage(lang: String) = viewModelScope.launch { app.settingsRepository.setDefaultAudioLanguage(lang) }
     fun setDefaultSubtitleLanguage(lang: String) = viewModelScope.launch { app.settingsRepository.setDefaultSubtitleLanguage(lang) }
     fun setSubtitleFontSize(sizeSp: Float) = viewModelScope.launch { app.settingsRepository.setSubtitleFontSizeSp(sizeSp) }

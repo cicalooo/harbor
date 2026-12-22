@@ -6,31 +6,32 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.sql.Connection
 
+/** Columns not given get an empty text or 0. */
+internal fun Connection.insertRow(table: String, vararg values: Pair<String, Any?>) {
+    val given = values.toMap()
+    val columns = schema(7).getValue("entities").jsonArray.map { it.jsonObject }.first { it.text("tableName") == table }
+        .getValue("fields").jsonArray.map { it.jsonObject }.map { it.text("columnName") to it.text("affinity") }
+    val sql = "INSERT INTO $table (${columns.joinToString { it.first }}) VALUES (${columns.joinToString { "?" }})"
+    prepareStatement(sql).use { st ->
+        columns.forEachIndexed { i, (name, affinity) ->
+            st.setObject(i + 1, if (name in given) given[name] else if (affinity == "TEXT") "" else 0)
+        }
+        st.execute()
+    }
+}
+
 /** Runs the real Continue Watching query on desktop SQLite. */
 class ContinueWatchingTest {
     private val conn: Connection = createAt(7)
 
-    private fun insert(table: String, vararg values: Pair<String, Any?>) {
-        val given = values.toMap()
-        val columns = schema(7).getValue("entities").jsonArray.map { it.jsonObject }.first { it.text("tableName") == table }
-            .getValue("fields").jsonArray.map { it.jsonObject }.map { it.text("columnName") to it.text("affinity") }
-        val sql = "INSERT INTO $table (${columns.joinToString { it.first }}) VALUES (${columns.joinToString { "?" }})"
-        conn.prepareStatement(sql).use { st ->
-            columns.forEachIndexed { i, (name, affinity) ->
-                st.setObject(i + 1, if (name in given) given[name] else if (affinity == "TEXT") "" else 0)
-            }
-            st.execute()
-        }
-    }
-
     private fun title(id: String, show: String = "", season: Int? = null, episode: Int? = null) {
         val kind = if (show.isEmpty()) MediaKind.MOVIE else MediaKind.EPISODE
-        insert("media_items", "fingerprint" to id, "mediaType" to kind, "showKey" to show, "seasonNumber" to season, "episodeNumber" to episode)
-        insert("metadata", "fingerprint" to id)
+        conn.insertRow("media_items", "fingerprint" to id, "mediaType" to kind, "showKey" to show, "seasonNumber" to season, "episodeNumber" to episode)
+        conn.insertRow("metadata", "fingerprint" to id)
     }
 
     private fun played(id: String, at: Int, watched: Boolean = true, positionMs: Int = 60_000) =
-        insert("playback_state", "fingerprint" to id, "watched" to (if (watched) 1 else 0), "positionMs" to positionMs, "lastPlayedEpoch" to at)
+        conn.insertRow("playback_state", "fingerprint" to id, "watched" to (if (watched) 1 else 0), "positionMs" to positionMs, "lastPlayedEpoch" to at)
 
     private fun row(limit: Int = 20): List<String> = conn.prepareStatement(CONTINUE_WATCHING_SQL.replace(":limit", "$limit")).use { st ->
         val rs = st.executeQuery()

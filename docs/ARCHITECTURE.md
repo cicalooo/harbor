@@ -74,6 +74,7 @@ app/src/main/java/com/harbor/tv/
 ├── ui/
 │   ├── HarborApp.kt              # Icon-only overlay rail, PiP media keys, Hold-Back routing, PiP host
 │   ├── HarborViewModel.kt        # dbEpoch-reactive UI StateFlows, contextual queues, hold actions & WoL
+│   ├── LibrarySearch.kt          # Title matching that ignores punctuation, accents and word order
 │   ├── NavigationPolicy.kt       # Pure Root Short-Back & Hold-Back resolution functions
 │   ├── SourcesFocusMemory.kt     # Pure parent->child folder focus memory helpers
 │   ├── components/
@@ -85,6 +86,7 @@ app/src/main/java/com/harbor/tv/
 │   │   ├── LibraryActionController.kt # Shared Library & SMB Hold Menu/Dialog coordinator
 │   │   ├── LibraryHeader.kt      # Icon header & filter dialog shared by Movies and TV Shows
 │   │   ├── MediaViewModes.kt     # Poster Grid, Wide Grid, Detailed List, Compact Wall + ratings
+│   │   ├── VoiceInput.kt         # In-app voice search through the TV's speech service
 │   │   └── QrCodeView.kt         # ZXing Core QR bitmap Compose view for Web Config & TMDB Auth
 │   ├── screens/
 │   │   ├── HomeScreen.kt
@@ -92,6 +94,7 @@ app/src/main/java/com/harbor/tv/
 │   │   ├── TvShowsScreen.kt
 │   │   ├── PlaylistsScreen.kt
 │   │   ├── SourcesScreen.kt      # Two-pane Files & Sources browser + stable focus management
+│   │   ├── SearchScreen.kt       # Whole-library search from the menu
 │   │   └── SettingsScreen.kt     # Category tiles, full-width category pages with a help panel, Web Config host
 │   └── theme/
 │       └── HarborTheme.kt        # Dark TV palette, LocalHarborPalette, HDR-safe colors, typography

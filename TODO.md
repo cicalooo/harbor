@@ -18,10 +18,8 @@ The rest shipped in 1.3.0.
 
 ## Pass 3: Finding things
 
-- **Search everything (M).** Only films can be searched. Add shows and episodes.
-- **Show the cast (S).** Up to eight names per title are already stored, but never shown.
-- **TMDB language (S).** Harbor never asks for a language, so descriptions use TMDB's default.
-- **More sorting and filters (S).** By length, last watched, decade and 4K/HDR.
+Search across the whole library by typing or voice, the cast, a TMDB language, and more sorting and filters are built and go out with the next release.
+
 - **Film collections (M).** Group films in the same series. Needs a database update.
 - **Your own smart lists (M).** Today there are three fixed ones.
 

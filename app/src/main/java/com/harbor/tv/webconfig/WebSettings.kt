@@ -15,6 +15,8 @@ import com.harbor.tv.player.AspectZoomMode
 import com.harbor.tv.ui.HarborViewModel
 import com.harbor.tv.ui.screens.FONT_SIZE_PRESETS
 import com.harbor.tv.ui.screens.LANG_PRESETS
+import com.harbor.tv.ui.screens.TMDB_LANGUAGES
+import com.harbor.tv.ui.screens.tmdbLanguageLabel
 import com.harbor.tv.ui.screens.OFFSET_PRESETS
 import com.harbor.tv.ui.screens.OPACITY_PRESETS
 import com.harbor.tv.ui.screens.SPOTLIGHT_COUNT_PRESETS
@@ -126,7 +128,12 @@ internal val WEB_SETTINGS: Map<String, List<WebSetting>> = linkedMapOf(
     "Library" to listOf(
         switch("Scan on launch", { it.scanOnLaunch }, { setScanOnLaunch(it) }, "Looks for new files in your marked folders"),
     ),
-    "Metadata (TMDB)" to emptyList(),
+    "Metadata (TMDB)" to listOf(
+        choice(
+            "Language", TMDB_LANGUAGES, ::tmdbLanguageLabel, { it.tmdbLanguage }, { setTmdbLanguage(it) },
+            "For titles fetched from now on. To change the ones you have, use Refresh All Titles on the TV",
+        ),
+    ),
     "Sync between TVs" to listOf(
         switch("Sync through Beacon", { it.syncEnabled }, { setSyncEnabled(it) }, "Shares with other TVs running Harbor"),
         switch("Settings", { it.syncSettings }, { setSyncSettings(it) }),

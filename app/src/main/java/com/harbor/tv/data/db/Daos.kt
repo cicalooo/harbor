@@ -87,8 +87,31 @@ internal const val CONTINUE_WATCHING_SQL = """
     LIMIT :limit
 """
 
+/** What Search looks through: films by title, episodes by their own name. */
+internal const val TITLE_NAMES_SQL = """
+    SELECT m.fingerprint, m.mediaType,
+        CASE WHEN m.mediaType = 'EPISODE' THEN COALESCE(NULLIF(md.customEpisodeTitle, ''), md.episodeTitle)
+            ELSE COALESCE(NULLIF(md.customTitle, ''), NULLIF(md.title, ''), m.parsedTitle) END AS name
+    FROM media_items m
+    INNER JOIN metadata md ON m.fingerprint = md.fingerprint
+    WHERE m.mediaType IN ('MOVIE', 'EPISODE')
+"""
+
+data class TitleName(val fingerprint: String, val mediaType: String, val name: String)
+
 @Dao
 interface MediaItemDao {
+    @Query(TITLE_NAMES_SQL)
+    fun observeTitleNames(): Flow<List<TitleName>>
+
+    @Transaction
+    @Query("SELECT * FROM media_items WHERE fingerprint IN (:fingerprints)")
+    fun observeByFingerprints(fingerprints: List<String>): Flow<List<MediaItemWithDetails>>
+
+    @Transaction
+    @Query("SELECT m.* FROM media_items m INNER JOIN metadata md ON m.fingerprint = md.fingerprint WHERE md.tmdbId > 0")
+    suspend fun getMatched(): List<MediaItemWithDetails>
+
     @Transaction
     @Query(
         """

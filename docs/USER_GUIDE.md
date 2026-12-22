@@ -6,7 +6,7 @@ Harbor is built for Android TV and Google TV D-pad remotes. Every library row, f
 
 ## 1. Navigation & Remote Behavior
 
-Harbor uses a fixed `60.dp` icon-only left navigation rail (`Home`, `Movies`, `TV Shows`, `Playlists`, `Files & Sources`, `Settings`, plus a **Now Playing** icon while In-App PiP is active and a bottom **Exit Harbor** button) so browsing grids and backdrops remain unobstructed:
+Harbor uses a fixed `60.dp` icon-only left navigation rail (`Home`, `Search`, `Movies`, `TV Shows`, `Playlists`, `Files & Sources`, `Settings`, plus a **Now Playing** icon while In-App PiP is active and a bottom **Exit Harbor** button) so browsing grids and backdrops remain unobstructed:
 
 - **Move Left** from the leftmost edge of a screen to focus the left navigation rail at the currently active tab.
 - **Move Up / Down on the rail** to show each page right away. The highlight stays on the rail until you press **Right** or **OK** to enter the page.
@@ -50,6 +50,8 @@ Open **Files & Sources** from the left rail to browse network shares, UPnP serve
 
 ### Scraped-Only Library Isolation & Wake-on-LAN
 - **Library Isolation**: Casual folder browsing or direct playback inside **Files & Sources** never adds unscraped files to **Home**, **Movies**, **TV Shows**, or Smart Lists. Only items in marked library folders that have TMDB metadata appear in Library screens.
+- **Filters and sorting on Movies**: filter by unwatched, 4K, HDR, genre, decade or year; sort by title, date added, year, rating, length or last watched. TV Shows filters by unwatched and genre. The 4K and HDR filters use the same labels as the badges, which come from the file name or your server.
+- **Search**: press **OK** on the magnifier in the menu; highlighting it alone does nothing. Then press **OK** on the search bar to type, or on the microphone left of it to speak. Android asks for the microphone the first time. Your words appear in the bar as you say them; **OK** or **Back** stops listening. The microphone is only on while the button is lit. The TV's own speech service does the recognising (Google's on Google TV, which may use the internet), and the button is hidden on TVs without one. Results change as you type, in rows for films, shows and episodes. A film opens its details, a show opens its page (**Back** returns to your results), and an episode plays with the rest of its show queued. Titles are matched, not file names or cast. Accents, punctuation and word order don't matter, so "avengers endgame" finds "Avengers: Endgame".
 - **Wake-on-LAN Auto-Retry**: If a source has a saved **MAC Address** and browsing or playback fails with a network reachability/timeout error, Harbor automatically broadcasts magic packets and retries up to 30 seconds while displaying live waking status.
 
 ---
@@ -75,6 +77,8 @@ Harbor also scans the marked folders by itself when it opens, or when you return
 1. Go to **Settings → Metadata (TMDB)** and select **TMDB API Key / Bearer Token** (or configure it quickly from your phone via **Settings → Web Config**).
    - Harbor accepts either a **TMDB v3 API key** or a **v4 Read Access Token** (`eyJ...` or any token longer than 48 characters, sent as `Authorization: Bearer`).
 2. Tap **Test TMDB Connection** to verify connectivity against `api.themoviedb.org`.
+   - **Language** sets the language of titles, descriptions, genres and posters fetched from then on. A description nobody has translated stays in English.
+   - **Refresh All Titles** fetches everything you already have again in that language. Your own names, ratings and matches stay, and a title that can't be reached keeps its old details.
 3. Trigger scans and scrapes from:
    - **Settings → Library → Scan & Scrape All Library Folders**
    - The **Scan & scrape all folders** icon on **Movies** or **TV Shows**. Both scan every marked folder.

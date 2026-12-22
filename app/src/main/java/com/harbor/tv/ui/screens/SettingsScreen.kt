@@ -132,6 +132,8 @@ private fun <T> cyclePreset(presets: List<T>, current: T): T {
     return presets[(idx + 1).coerceAtLeast(0) % presets.size]
 }
 
+internal val TMDB_LANGUAGES = listOf("en", "es", "fr", "de", "it", "pt-BR", "nl", "pl", "sv", "ja", "ko", "zh-CN")
+internal fun tmdbLanguageLabel(code: String): String = Locale.forLanguageTag(code).getDisplayName(Locale.ENGLISH)
 internal val LANG_PRESETS = listOf("auto", "en", "ja", "ko", "es", "fr", "de", "und")
 internal val FONT_SIZE_PRESETS = listOf(18f, 20f, 22f, 24f, 26f, 28f, 32f, 36f)
 internal val OPACITY_PRESETS = listOf(0.50f, 0.65f, 0.75f, 0.85f, 1.00f)
@@ -726,6 +728,23 @@ fun SettingsScreen(
                                 subtitle = "Verify API key / read access token against api.themoviedb.org",
                                 actionLabel = "Test",
                                 onClick = { viewModel.testTmdbKey(settings.tmdbApiKey) },
+                            )
+                        }
+                        item { SettingSectionHeader("TITLES AND DESCRIPTIONS") }
+                        item {
+                            SettingStepperRow(
+                                title = "Language",
+                                subtitle = "For titles, descriptions and posters fetched from now on. Untranslated descriptions stay in English",
+                                valueText = tmdbLanguageLabel(settings.tmdbLanguage),
+                                onCycle = { viewModel.setTmdbLanguage(cycleList(TMDB_LANGUAGES, settings.tmdbLanguage)) },
+                            )
+                        }
+                        item {
+                            SettingActionRow(
+                                title = "Refresh All Titles",
+                                subtitle = "Fetch every title you already have again, in this language. Keeps your own names and ratings",
+                                actionLabel = "Refresh",
+                                onClick = { viewModel.refreshMatchedTitles() },
                             )
                         }
                         item { SettingSectionHeader("TMDB ACCOUNT (FOR RATINGS)") }

@@ -21,7 +21,7 @@
 
 ### Turns your folders into a library
 
-Mark a folder as **Films** or **TV Shows**, and Harbor adds posters, descriptions, cast and ratings from TMDB. Search, sort and filter by genre or year, and pick the view you like, from large posters to a compact list. New files are picked up when you open the app.
+Mark a folder as **Films** or **TV Shows**, and Harbor adds posters, descriptions, cast and ratings from TMDB. Search by typing or speaking, sort, and filter by genre, decade, year or picture quality, and pick the view you like, from large posters to a compact list. New files are picked up when you open the app.
 
 | Movies | TV Shows |
 |---|---|

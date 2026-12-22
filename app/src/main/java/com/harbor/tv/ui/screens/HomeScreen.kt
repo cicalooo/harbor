@@ -577,7 +577,7 @@ private fun EmptyLibraryWelcomeCard(
 }
 
 @Composable
-private fun HorizontalMediaRow(
+internal fun HorizontalMediaRow(
     title: String,
     items: List<MediaItemWithDetails>,
     wideCards: Boolean,
@@ -588,6 +588,7 @@ private fun HorizontalMediaRow(
     onItemClick: (Int, MediaItemWithDetails) -> Unit,
     onItemLongClick: (MediaItemWithDetails) -> Unit,
     onItemFocused: (MediaItemWithDetails) -> Unit,
+    caption: (MediaItemWithDetails) -> String = { it.displayTitle },
 ) = HorizontalCardRow(
     title = title,
     items = items,
@@ -599,7 +600,7 @@ private fun HorizontalMediaRow(
     onItemClick = onItemClick,
     onItemLongClick = onItemLongClick,
     onItemFocused = onItemFocused,
-    caption = { it.displayTitle },
+    caption = caption,
 ) { MediaCardArtwork(it, wideCards, ratingDisplayMode) }
 
 @Composable
@@ -640,7 +641,7 @@ private fun BoxScope.MediaCardArtwork(entry: MediaItemWithDetails, wideCards: Bo
 }
 
 @Composable
-private fun <T> HorizontalCardRow(
+internal fun <T> HorizontalCardRow(
     title: String,
     items: List<T>,
     itemKey: (T) -> String,

@@ -61,6 +61,7 @@ import com.harbor.tv.data.db.ViewPreferenceEntity
 import com.harbor.tv.ui.HarborViewModel
 import com.harbor.tv.ui.PlaybackRequest
 import com.harbor.tv.ui.episodeRequest
+import com.harbor.tv.ui.components.CastLine
 import com.harbor.tv.ui.components.HeaderAction
 import com.harbor.tv.ui.components.LibraryActionHost
 import com.harbor.tv.ui.components.LibraryFilter
@@ -72,7 +73,7 @@ import com.harbor.tv.ui.components.RatingBadgePill
 import com.harbor.tv.ui.components.allGenres
 import com.harbor.tv.ui.components.gridEdgeProperties
 import com.harbor.tv.ui.components.icon
-import com.harbor.tv.ui.components.parseGenres
+import com.harbor.tv.ui.components.parseNames
 import com.harbor.tv.ui.components.rememberLibraryActionState
 import com.harbor.tv.ui.components.requestFocusWithRetry
 import com.harbor.tv.ui.theme.HarborColors
@@ -83,21 +84,22 @@ fun TvShowsScreen(
     onPlay: (PlaybackRequest) -> Unit,
     onAddToPlaylistRequest: (MediaItemWithDetails) -> Unit,
     primaryFocusRequester: FocusRequester = remember { FocusRequester() },
+    onBackToSearch: () -> Unit = {},
 ) {
     val allShows by viewModel.shows.collectAsState()
     var filter by remember { mutableStateOf(LibraryFilter()) }
     var showFilterDialog by remember { mutableStateOf(false) }
-    val genresByShow = remember(allShows) { allShows.associate { it.showKey to parseGenres(it.genresJson) } }
+    val genresByShow = remember(allShows) { allShows.associate { it.showKey to parseNames(it.genresJson) } }
     val availableGenres = remember(genresByShow) { allGenres(genresByShow.values) }
     val shows = remember(allShows, genresByShow, filter) {
         allShows.filter { filter.matches(it.watchedCount >= it.episodeCount, genresByShow[it.showKey].orEmpty(), itemYear = null) }
     }
     val settings by viewModel.settings.collectAsState()
-    // A Home series card opens its show directly
-    val openedFromHome = remember { viewModel.consumePendingShowKey() }
-    var selectedShowKey by remember { mutableStateOf(openedFromHome) }
+    // A series card on Home or in Search opens its show directly
+    val opened = remember { viewModel.consumePendingShow() }
+    var selectedShowKey by remember { mutableStateOf(opened?.showKey) }
     var wasInShowDetail by remember { mutableStateOf(false) }
-    var lastFocusedShowKey by remember { mutableStateOf(openedFromHome) }
+    var lastFocusedShowKey by remember { mutableStateOf(opened?.showKey) }
     val showGridActions = rememberLibraryActionState()
 
     val showsGridState = rememberLazyGridState()
@@ -128,12 +130,15 @@ fun TvShowsScreen(
 
     if (activeShow != null) {
         val showDetailActions = rememberLibraryActionState()
-        BackHandler(enabled = !showDetailActions.hasActiveDialog) { selectedShowKey = null }
+        val closeShow = {
+            if (opened?.fromSearch == true && opened.showKey == selectedShowKey) onBackToSearch() else selectedShowKey = null
+        }
+        BackHandler(enabled = !showDetailActions.hasActiveDialog, onBack = closeShow)
         ShowDetailView(
             show = activeShow,
             viewModel = viewModel,
             libraryActions = showDetailActions,
-            onBack = { selectedShowKey = null },
+            onBack = closeShow,
             onPlay = onPlay,
             onAddToPlaylistRequest = onAddToPlaylistRequest,
         )
@@ -367,6 +372,11 @@ private fun ShowDetailView(
                     viewModel.updateViewMode(screenKey, ViewMode.entries[(viewMode.ordinal + 1) % ViewMode.entries.size])
                 },
             ),
+        )
+
+        CastLine(
+            castJson = remember(episodes) { episodes.firstNotNullOfOrNull { e -> e.metadata?.castJson?.takeIf { it != "[]" } } },
+            modifier = Modifier.padding(horizontal = 10.dp),
         )
 
         LazyRow(

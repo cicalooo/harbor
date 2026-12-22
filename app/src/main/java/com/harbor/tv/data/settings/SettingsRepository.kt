@@ -137,6 +137,7 @@ data class AppSettings(
     val autoFrameRateEnabled: Boolean = true,
     val hdrSafeOsdEnabled: Boolean = true,
     val defaultAudioLanguage: String = "auto",
+    val tmdbLanguage: String = "en",
     val defaultSubtitleLanguage: String = "auto",
     val subtitleFontSizeSp: Float = 24f,
     val subtitleOpacity: Float = 0.75f,
@@ -190,6 +191,7 @@ class SettingsRepository(private val context: Context) {
         val AUTO_FRAME_RATE = booleanPreferencesKey("auto_frame_rate")
         val HDR_SAFE_OSD = booleanPreferencesKey("hdr_safe_osd")
         val DEFAULT_AUDIO_LANG = stringPreferencesKey("default_audio_lang")
+        val TMDB_LANGUAGE = stringPreferencesKey("tmdb_language")
         val DEFAULT_SUB_LANG = stringPreferencesKey("default_sub_lang")
         val SUB_FONT_SIZE = floatPreferencesKey("sub_font_size")
         val SUB_OPACITY = floatPreferencesKey("sub_opacity")
@@ -238,7 +240,7 @@ class SettingsRepository(private val context: Context) {
         Keys.RATING_DISPLAY_MODE, Keys.DEFAULT_AUDIO_LANG, Keys.DEFAULT_SUB_LANG, Keys.SUB_COLOR, Keys.SUB_FONT,
         Keys.SUB_EDGE, Keys.THEME_PRESET, Keys.DEFAULT_MOVIES_VIEW, Keys.DEFAULT_TV_EPISODES_VIEW,
         Keys.DEFAULT_SOURCES_VIEW, Keys.DEFAULT_PLAYLISTS_VIEW, Keys.HOME_HERO_STYLE, Keys.HOME_ROW_CARD_STYLE,
-        Keys.DEFAULT_ASPECT_MODE, Keys.SPOTLIGHT_TRANSITION,
+        Keys.DEFAULT_ASPECT_MODE, Keys.SPOTLIGHT_TRANSITION, Keys.TMDB_LANGUAGE,
     )
     private val syncedBooleans = listOf(
         Keys.HDR_SAFE_OSD, Keys.SUB_OVERRIDE_STYLES, Keys.ULTRAWIDE_SUB_SHIFT, Keys.NEXT_UP_ENABLED,
@@ -264,6 +266,7 @@ class SettingsRepository(private val context: Context) {
             autoFrameRateEnabled = prefs[Keys.AUTO_FRAME_RATE] ?: true,
             hdrSafeOsdEnabled = prefs[Keys.HDR_SAFE_OSD] ?: true,
             defaultAudioLanguage = prefs[Keys.DEFAULT_AUDIO_LANG] ?: "auto",
+            tmdbLanguage = prefs[Keys.TMDB_LANGUAGE] ?: "en",
             defaultSubtitleLanguage = prefs[Keys.DEFAULT_SUB_LANG] ?: "auto",
             subtitleFontSizeSp = (prefs[Keys.SUB_FONT_SIZE] ?: 24f).coerceIn(14f, 44f),
             subtitleOpacity = (prefs[Keys.SUB_OPACITY] ?: 0.75f).coerceIn(0.25f, 1f),
@@ -352,6 +355,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setEarcPassthrough(enabled: Boolean) = update { it[Keys.EARC_PASSTHROUGH] = enabled }
     suspend fun setAutoFrameRate(enabled: Boolean) = update { it[Keys.AUTO_FRAME_RATE] = enabled }
     suspend fun setHdrSafeOsd(enabled: Boolean) = update { it[Keys.HDR_SAFE_OSD] = enabled }
+    suspend fun setTmdbLanguage(lang: String) = update { it[Keys.TMDB_LANGUAGE] = lang }
     suspend fun setDefaultAudioLanguage(lang: String) = update { it[Keys.DEFAULT_AUDIO_LANG] = lang.trim() }
     suspend fun setDefaultSubtitleLanguage(lang: String) = update { it[Keys.DEFAULT_SUB_LANG] = lang.trim() }
     suspend fun setSubtitleFontSizeSp(size: Float) = update { it[Keys.SUB_FONT_SIZE] = size.coerceIn(14f, 44f) }

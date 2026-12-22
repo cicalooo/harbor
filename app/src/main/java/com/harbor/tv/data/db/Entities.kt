@@ -69,7 +69,9 @@ enum class SortOrder(val id: String, val label: String) {
     TITLE_ASC("TITLE_ASC", "Title (A–Z)"),
     DATE_ADDED_DESC("DATE_ADDED_DESC", "Recently Added"),
     YEAR_DESC("YEAR_DESC", "Year (Newest)"),
-    RATING_DESC("RATING_DESC", "Rating");
+    RATING_DESC("RATING_DESC", "Rating"),
+    LENGTH_ASC("LENGTH_ASC", "Length (Shortest)"),
+    LAST_WATCHED_DESC("LAST_WATCHED_DESC", "Last Watched");
 
     companion object {
         fun fromId(id: String?): SortOrder = entries.firstOrNull { it.id == id } ?: TITLE_ASC

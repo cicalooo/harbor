@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.runtime.Composable
@@ -98,6 +99,7 @@ import com.harbor.tv.ui.components.riseIn
 import com.harbor.tv.ui.screens.HomeScreen
 import com.harbor.tv.ui.screens.MoviesScreen
 import com.harbor.tv.ui.screens.PlaylistsScreen
+import com.harbor.tv.ui.screens.SearchScreen
 import com.harbor.tv.ui.screens.SettingsScreen
 import com.harbor.tv.ui.screens.SourcesScreen
 import com.harbor.tv.ui.screens.TvShowsScreen
@@ -109,6 +111,7 @@ import kotlinx.coroutines.launch
 
 enum class NavDest(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Default.Home),
+    SEARCH("Search", Icons.Default.Search),
     MOVIES("Movies", Icons.Default.Movie),
     TV_SHOWS("TV Shows", Icons.Default.Tv),
     PLAYLISTS("Playlists", Icons.AutoMirrored.Filled.PlaylistPlay),
@@ -163,11 +166,29 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
 
         val isPlayerFullscreen = activePlayback != null && playerMode == PlayerDisplayMode.FULLSCREEN
 
+        val visibleNavDests = remember(
+            settings.showNavMovies,
+            settings.showNavTvShows,
+            settings.showNavPlaylists,
+            settings.showNavSources,
+        ) {
+            buildList {
+                add(NavDest.HOME)
+                add(NavDest.SEARCH)
+                if (settings.showNavMovies) add(NavDest.MOVIES)
+                if (settings.showNavTvShows) add(NavDest.TV_SHOWS)
+                if (settings.showNavPlaylists) add(NavDest.PLAYLISTS)
+                if (settings.showNavSources) add(NavDest.SOURCES)
+                add(NavDest.SETTINGS)
+            }
+        }
+
         val focusRailAtCurrent: () -> Unit = {
             scope.launch {
                 railEntryGuard.explicit = true
                 try {
-                    (railItemRequesters[currentDest] ?: railItemRequesters.getValue(NavDest.HOME))
+                    // A show can be open while TV Shows is hidden from the menu
+                    railItemRequesters.getValue(if (currentDest in visibleNavDests) currentDest else NavDest.HOME)
                         .requestFocusWithRetry()
                 } finally {
                     railEntryGuard.explicit = false
@@ -188,6 +209,19 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
             railJob?.cancel()
             currentDest = dest
             focusContentTrigger++
+        }
+        // Search opens on OK only, with its bar highlighted
+        val searchBarFocusRequester = remember { FocusRequester() }
+        val openSearch: () -> Unit = {
+            railJob?.cancel()
+            if (currentDest != NavDest.SEARCH) viewModel.searchQuery.value = ""
+            currentDest = NavDest.SEARCH
+            scope.launch {
+                withFrameNanos { }
+                // Entering a page goes to whatever was last highlighted there, so the bar needs its own request
+                enterContent()
+                searchBarFocusRequester.requestFocusWithRetry()
+            }
         }
         // Shows a page while the highlight stays on the rail
         val previewPage: (NavDest) -> Unit = { dest ->
@@ -238,22 +272,6 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.runWhileVisible() }
         }
 
-        val visibleNavDests = remember(
-            settings.showNavMovies,
-            settings.showNavTvShows,
-            settings.showNavPlaylists,
-            settings.showNavSources,
-        ) {
-            buildList {
-                add(NavDest.HOME)
-                if (settings.showNavMovies) add(NavDest.MOVIES)
-                if (settings.showNavTvShows) add(NavDest.TV_SHOWS)
-                if (settings.showNavPlaylists) add(NavDest.PLAYLISTS)
-                if (settings.showNavSources) add(NavDest.SOURCES)
-                add(NavDest.SETTINGS)
-            }
-        }
-
         val pipActive = activePlayback != null && playerMode == PlayerDisplayMode.PIP
         val railOrder = remember(visibleNavDests, pipActive) {
             buildList {
@@ -263,7 +281,8 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
             }
         }
 
-        LaunchedEffect(visibleNavDests, currentDest) {
+        // Only when the menu changes, so a series card still opens its show while TV Shows is hidden
+        LaunchedEffect(visibleNavDests) {
             if (currentDest !in visibleNavDests) {
                 currentDest = NavDest.HOME
             }
@@ -471,6 +490,15 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                                 primaryFocusRequester = tabPrimaryFocusRequester,
                             )
 
+                            NavDest.SEARCH -> SearchScreen(
+                                viewModel = viewModel,
+                                onPlay = startPlayback,
+                                onNavigateTvShows = { openPage(NavDest.TV_SHOWS) },
+                                onAddToPlaylistRequest = { playlistTargetItem = it },
+                                primaryFocusRequester = tabPrimaryFocusRequester,
+                                barFocusRequester = searchBarFocusRequester,
+                            )
+
                             NavDest.MOVIES -> MoviesScreen(
                                 viewModel = viewModel,
                                 onPlay = startPlayback,
@@ -483,6 +511,7 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                                 onPlay = startPlayback,
                                 onAddToPlaylistRequest = { playlistTargetItem = it },
                                 primaryFocusRequester = tabPrimaryFocusRequester,
+                                onBackToSearch = { openPage(NavDest.SEARCH) },
                             )
 
                             NavDest.PLAYLISTS -> PlaylistsScreen(
@@ -536,7 +565,8 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                             .onFocusChanged { railFocused = it.hasFocus }
                             .padding(vertical = 18.dp, horizontal = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        // Every page plus Now Playing and Exit has to fit in 540dp
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         HarborDiamondMark(
                             modifier = Modifier
@@ -570,9 +600,9 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
                                     label = dest.label,
                                     tint = if (selected) HarborColors.Cyan else HarborColors.TextSecondary,
                                     raised = selected,
-                                    onClick = { openPage(dest) },
-                                    onEnterPage = { openPage(dest) },
-                                    onFocused = { previewPage(dest) },
+                                    onClick = { if (dest == NavDest.SEARCH) openSearch() else openPage(dest) },
+                                    onEnterPage = { openPage(if (dest == NavDest.SEARCH) currentDest else dest) },
+                                    onFocused = { if (dest == NavDest.SEARCH) railJob?.cancel() else previewPage(dest) },
                                     modifier = Modifier
                                         .focusRequester(itemRequester)
                                         .focusProperties {
