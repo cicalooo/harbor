@@ -47,6 +47,46 @@ interface MediaSourceDao {
     suspend fun deleteById(id: String)
 }
 
+/**
+ * Films in progress, plus one card per show: the episode in progress, or the next unwatched one after the last
+ * episode finished. Specials (season 0) and numbered seasons don't lead into each other.
+ */
+internal const val CONTINUE_WATCHING_SQL = """
+    WITH played AS (
+        SELECT m.fingerprint, m.mediaType, m.showKey, p.watched, p.lastPlayedEpoch,
+            COALESCE(m.seasonNumber, 0) * 100000000 + COALESCE(m.episodeNumber, 0) AS place
+        FROM media_items m
+        INNER JOIN metadata md ON m.fingerprint = md.fingerprint
+        INNER JOIN playback_state p ON m.fingerprint = p.fingerprint
+        WHERE p.watched = 1 OR p.positionMs >= 15000
+    ),
+    latest AS (
+        SELECT fingerprint, showKey, watched, place, MAX(lastPlayedEpoch) AS lastPlayedEpoch
+        FROM played WHERE mediaType = 'EPISODE' AND showKey <> '' GROUP BY showKey
+    ),
+    upcoming AS (
+        SELECT m.fingerprint, l.lastPlayedEpoch,
+            MIN(COALESCE(m.seasonNumber, 0) * 100000000 + COALESCE(m.episodeNumber, 0)) AS place
+        FROM latest l
+        INNER JOIN media_items m ON m.showKey = l.showKey AND m.mediaType = 'EPISODE'
+        INNER JOIN metadata md ON m.fingerprint = md.fingerprint
+        LEFT JOIN playback_state p ON m.fingerprint = p.fingerprint
+        WHERE l.watched = 1 AND COALESCE(p.watched, 0) = 0
+            AND COALESCE(m.seasonNumber, 0) * 100000000 + COALESCE(m.episodeNumber, 0) > l.place
+            AND (COALESCE(m.seasonNumber, 0) = 0) = (l.place < 100000000)
+        GROUP BY l.showKey
+    ),
+    cards AS (
+        SELECT fingerprint, lastPlayedEpoch FROM played WHERE watched = 0 AND (mediaType <> 'EPISODE' OR showKey = '')
+        UNION ALL SELECT fingerprint, lastPlayedEpoch FROM latest WHERE watched = 0
+        UNION ALL SELECT fingerprint, lastPlayedEpoch FROM upcoming
+    )
+    SELECT m.* FROM media_items m
+    INNER JOIN cards c ON m.fingerprint = c.fingerprint
+    ORDER BY c.lastPlayedEpoch DESC
+    LIMIT :limit
+"""
+
 @Dao
 interface MediaItemDao {
     @Transaction
@@ -63,16 +103,7 @@ interface MediaItemDao {
     fun observeResumeLastWatched(): Flow<MediaItemWithDetails?>
 
     @Transaction
-    @Query(
-        """
-        SELECT m.* FROM media_items m
-        INNER JOIN metadata md ON m.fingerprint = md.fingerprint
-        INNER JOIN playback_state p ON m.fingerprint = p.fingerprint
-        WHERE p.watched = 0 AND p.positionMs >= 15000
-        ORDER BY p.lastPlayedEpoch DESC
-        LIMIT :limit
-        """
-    )
+    @Query(CONTINUE_WATCHING_SQL)
     fun observeContinueWatching(limit: Int = 20): Flow<List<MediaItemWithDetails>>
 
     @Transaction

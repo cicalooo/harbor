@@ -45,11 +45,13 @@ app/src/main/java/com/harbor/tv/
 │   ├── AudioDelayProcessor.kt    # Thread-safe 16/24/32-bit & float PCM audio sink delay AudioProcessor
 │   ├── AutoFrameRateController.kt# Display.Mode 1x-5x cadence matcher (no down-convert) + Surface.setFrameRate
 │   ├── BufferHealthTracker.kt    # SMB/HTTP TransferListener bitrate & rolling sparkline sampler
+│   ├── Chapters.kt               # Chapter marks from MKV/MP4 track metadata, and where an intro ends
 │   ├── CodecStatsResolver.kt     # HW/SW MediaCodec, HDR10+ hybrid, FPS & eARC output stats resolver
 │   ├── HarborExtractorsFactory.kt# CBR-seeking Extractor factory + VideoFormatSanitizer TrackOutput wrapper
 │   ├── HarborPlayerController.kt # ExoPlayer, track policy, WoL & DV stall fallback, PiP & persistScope
 │   ├── HarborRenderersFactory.kt # NextRenderersFactory + live eARC ForwardingAudioSink + OffsetRenderer
 │   ├── NightModeAudioEffect.kt   # Dynamic 1..8-channel DRC / LoudnessEnhancer late-night audio effect
+│   ├── PlayerMediaSession.kt     # Platform MediaSession, active only while Harbor is on screen
 │   ├── TrackSelectionPolicy.kt   # Media Default audio & Forced-Only subtitle TrackSelector policy
 │   ├── VideoAspectCalculator.kt  # Aspect/zoom sizing across Fullscreen & PiP surfaces
 │   ├── VideoFormatSanitizer.kt   # av1C detection, dav1.10 normalization, DV base-layer strip (skips P5)

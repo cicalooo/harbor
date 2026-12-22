@@ -259,7 +259,7 @@ fun PlaylistsScreen(
 
                         if (activeItems.isNotEmpty()) {
                             Button(
-                                onClick = { onPlay(PlaybackRequest(activeItems, 0, resume = true)) },
+                                onClick = { onPlay(PlaybackRequest(activeItems, 0, resume = true, isPlaylist = true)) },
                                 modifier = Modifier
                                     .focusRequester(rightHeaderFocusRequester)
                                     .focusProperties {
@@ -312,12 +312,15 @@ fun PlaylistsScreen(
                     viewMode = viewMode,
                     initialFocusIndex = pref.lastFocusedIndex,
                     onFocusIndexChanged = { if (prefLoaded) viewModel.updateFocusIndex(screenKey, it) },
-                    onItemClick = { idx, _ -> onPlay(PlaybackRequest(activeItems, idx, resume = true)) },
+                    onItemClick = { idx, _ -> onPlay(PlaybackRequest(activeItems, idx, resume = true, isPlaylist = true)) },
                     onItemLongClick = { item ->
                         libraryActions.openMediaMenu(
                             item = item,
                             queue = activeItems,
                             customPlaylistId = selectedPlaylist?.playlist?.id,
+                            onPlayOverride = { resume ->
+                                onPlay(PlaybackRequest(activeItems, activeItems.indexOf(item).coerceAtLeast(0), resume, isPlaylist = true))
+                            },
                         )
                     },
                     ratingDisplayMode = settings.ratingDisplayMode,
@@ -364,7 +367,7 @@ fun PlaylistsScreen(
                         id = "play_all",
                         label = "Play All",
                         icon = Icons.Default.PlayArrow,
-                        onClick = { onPlay(PlaybackRequest(activeItems, 0, resume = true)) },
+                        onClick = { onPlay(PlaybackRequest(activeItems, 0, resume = true, isPlaylist = true)) },
                     ),
                 )
             }

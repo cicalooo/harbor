@@ -60,6 +60,7 @@ import com.harbor.tv.data.db.ViewMode
 import com.harbor.tv.data.db.ViewPreferenceEntity
 import com.harbor.tv.ui.HarborViewModel
 import com.harbor.tv.ui.PlaybackRequest
+import com.harbor.tv.ui.episodeRequest
 import com.harbor.tv.ui.components.HeaderAction
 import com.harbor.tv.ui.components.LibraryActionHost
 import com.harbor.tv.ui.components.LibraryFilter
@@ -397,7 +398,7 @@ private fun ShowDetailView(
                 viewMode = viewMode,
                 initialFocusIndex = seasonFocusIdx,
                 onFocusIndexChanged = { if (seasonPrefLoaded) viewModel.updateFocusIndex(seasonScreenKey, it) },
-                onItemClick = { idx, _ -> onPlay(PlaybackRequest(seasonEpisodes, idx, resume = true)) },
+                onItemClick = { _, item -> episodeRequest(episodes, item, resume = true)?.let(onPlay) },
                 onItemLongClick = { libraryActions.openMediaMenu(it, seasonEpisodes) },
                 ratingDisplayMode = settings.ratingDisplayMode,
                 targetFocusIndex = seasonFocusIdx,

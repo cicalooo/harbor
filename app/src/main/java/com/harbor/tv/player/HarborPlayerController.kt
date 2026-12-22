@@ -1,6 +1,7 @@
 package com.harbor.tv.player
 
 import android.app.Activity
+import android.media.session.MediaSession
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
@@ -33,8 +34,10 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
+import androidx.media3.extractor.metadata.Chapter
 import com.harbor.tv.HarborApplication
 import com.harbor.tv.data.db.MediaItemWithDetails
+import com.harbor.tv.data.db.MediaKind
 import com.harbor.tv.data.db.PlaybackStateEntity
 import com.harbor.tv.data.db.SourceType
 import com.harbor.tv.data.db.TrackRuleOverrideEntity
@@ -129,9 +132,16 @@ data class PlayerUiState(
     val nightModeEnabled: Boolean = false,
     val nightModeEngine: String = "",
     val activeTrackRuleScope: String? = null,
+    val isPlaylist: Boolean = false,
+    val chapters: List<ChapterMark> = emptyList(),
+    /** The last title ended and nothing follows it, so the player can close. */
+    val finished: Boolean = false,
 ) {
     val currentItem: MediaItemWithDetails? get() = queue.getOrNull(currentIndex)
     val nextItem: MediaItemWithDetails? get() = queue.getOrNull(currentIndex + 1)
+    /** What starts by itself when this title ends. */
+    val autoNextItem: MediaItemWithDetails?
+        get() = nextItem.takeIf { isPlaylist || currentItem?.item?.mediaType != MediaKind.MOVIE }
     val canSkipPrevious: Boolean get() = queue.isNotEmpty()
     val canSkipNext: Boolean get() = currentIndex < queue.lastIndex
     val videoAspectRatio: Float
@@ -240,6 +250,19 @@ class HarborPlayerController(
             )
             if (playbackState == Player.STATE_ENDED) {
                 markWatchedAndAdvance()
+            }
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (!released && events.containsAny(
+                    Player.EVENT_IS_PLAYING_CHANGED,
+                    Player.EVENT_PLAYBACK_STATE_CHANGED,
+                    Player.EVENT_POSITION_DISCONTINUITY,
+                    Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+                    Player.EVENT_TIMELINE_CHANGED,
+                )
+            ) {
+                mediaSession.update(_state.value.currentItem?.displayTitle.orEmpty(), _state.value.canSkipNext)
             }
         }
 
@@ -467,6 +490,25 @@ class HarborPlayerController(
         }
     }
 
+    private val mediaSession = PlayerMediaSession(
+        app,
+        player,
+        object : MediaSession.Callback() {
+            override fun onPlay() = player.play()
+            override fun onPause() = player.pause()
+            override fun onSeekTo(pos: Long) = seekTo(pos)
+            override fun onFastForward() = stepSeek(+1)
+            override fun onRewind() = stepSeek(-1)
+            override fun onSkipToNext() = playNext()
+            override fun onSkipToPrevious() = playPrevious()
+            override fun onStop() {
+                _state.value = _state.value.copy(finished = true)
+            }
+        },
+    )
+
+    fun setSystemControlsActive(active: Boolean) = mediaSession.setActive(active)
+
     init {
         applyDefaultTrackSelectionParameters(AppSettings())
         player.addListener(playerListener)
@@ -482,7 +524,7 @@ class HarborPlayerController(
         ).build()
     }
 
-    fun startQueue(queue: List<MediaItemWithDetails>, startIndex: Int, resume: Boolean) {
+    fun startQueue(queue: List<MediaItemWithDetails>, startIndex: Int, resume: Boolean, isPlaylist: Boolean) {
         if (queue.isEmpty()) return
         if (_state.value.currentItem != null && !released) {
             savePlaybackProgress(force = true)
@@ -491,6 +533,8 @@ class HarborPlayerController(
         _state.value = _state.value.copy(
             queue = queue,
             currentIndex = clamped,
+            isPlaylist = isPlaylist,
+            finished = false,
             error = null,
         )
         scope.launch {
@@ -678,6 +722,7 @@ class HarborPlayerController(
             subtitleDelayMs = subOffset,
             nextUpCountdownSec = null,
             seekPreview = null,
+            chapters = emptyList(),
             isHdrContent = entry.item.hdrFormat.isNotBlank(),
             activeTrackRuleScope = resolvedRule.activeScopeLabel,
             nerdStats = CodecNerdStats(
@@ -701,7 +746,7 @@ class HarborPlayerController(
                 val bufferedSec = ((buf - pos) / 1000L).coerceAtLeast(0L)
 
                 var nextUpCountdown: Int? = null
-                val next = _state.value.nextItem
+                val next = _state.value.autoNextItem
                 val settings = app.settingsRepository.settingsFlow.first()
                 if (settings.nextUpEnabled && next != null && dur > 60_000L &&
                     nextUpDismissedForIndex != _state.value.currentIndex
@@ -962,7 +1007,6 @@ class HarborPlayerController(
         val subTrackId = if (textDisabled) "OFF" else snapshotState.subtitleTracks.firstOrNull { it.selected }?.id
         val subDelay = snapshotState.subtitleDelayMs
         val audioDelay = snapshotState.audioDelayMs
-        val dismissed = nextUpDismissedForIndex == currentIdx
 
         persistScope.launch {
             val existing = app.database.playbackStateDao().getByFingerprint(item.item.fingerprint)
@@ -980,16 +1024,14 @@ class HarborPlayerController(
                 ),
             )
         }
-        val nextIdx = currentIdx + 1
-        if (!dismissed && nextIdx in snapshotState.queue.indices) {
-            scope.launch(Dispatchers.Main) {
-                if (app.settingsRepository.settingsFlow.first().nextUpEnabled &&
-                    !released &&
-                    _state.value.currentIndex == currentIdx &&
-                    nextUpDismissedForIndex != currentIdx
-                ) {
-                    loadIndex(nextIdx, resume = false)
-                }
+        scope.launch(Dispatchers.Main) {
+            val nextUpEnabled = app.settingsRepository.settingsFlow.first().nextUpEnabled
+            // Skipping or seeking back in the meantime wins
+            if (released || _state.value.currentIndex != currentIdx || player.playbackState != Player.STATE_ENDED) return@launch
+            if (nextUpEnabled && snapshotState.autoNextItem != null && nextUpDismissedForIndex != currentIdx) {
+                loadIndex(currentIdx + 1, resume = false)
+            } else {
+                _state.value = _state.value.copy(finished = true)
             }
         }
     }
@@ -1046,6 +1088,12 @@ class HarborPlayerController(
         }
     }
 
+    private fun findChapters(tracks: Tracks): List<ChapterMark> = chapterMarks(
+        tracks.groups.flatMap { group -> (0 until group.length).mapNotNull { group.getTrackFormat(it).metadata } }
+            .flatMap { metadata -> (0 until metadata.length()).map { metadata.get(it) } }
+            .filterIsInstance<Chapter>(),
+    )
+
     private fun updateTrackLists(tracks: Tracks) {
         val audio = mutableListOf<TrackOption>()
         val subs = mutableListOf<TrackOption>()
@@ -1094,7 +1142,7 @@ class HarborPlayerController(
             }
         }
 
-        _state.value = _state.value.copy(audioTracks = audio, subtitleTracks = subs)
+        _state.value = _state.value.copy(audioTracks = audio, subtitleTracks = subs, chapters = findChapters(tracks))
     }
 
     private fun applySavedTracksIfNeeded(tracks: Tracks) {
@@ -1251,6 +1299,7 @@ class HarborPlayerController(
         if (released) return
         released = true
         savePlaybackProgress(force = true)
+        mediaSession.release()
         positionLoopJob?.cancel()
         seekCommitJob?.cancel()
         wolJob?.cancel()

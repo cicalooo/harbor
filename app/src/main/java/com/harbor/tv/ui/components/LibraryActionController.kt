@@ -138,14 +138,8 @@ fun LibraryActionHost(
         if (override != null) {
             override(resume)
         } else {
-            val startIdx = ctx.queue.indexOfFirst { it.item.fingerprint == ctx.item.item.fingerprint }
-                .takeIf { it >= 0 }
-            if (startIdx != null && ctx.queue.size > 1) {
-                onPlay(PlaybackRequest(ctx.queue, startIdx, resume = resume))
-            } else {
-                scope.launch {
-                    onPlay(viewModel.buildContextualPlaybackRequest(ctx.item, fallbackQueue = ctx.queue, resume = resume))
-                }
+            scope.launch {
+                onPlay(viewModel.buildContextualPlaybackRequest(ctx.item, fallbackQueue = ctx.queue, resume = resume))
             }
         }
     }

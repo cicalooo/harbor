@@ -45,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -114,9 +115,12 @@ import com.harbor.tv.data.settings.SubtitleEdgePreset
 import com.harbor.tv.data.settings.SubtitleFontPreset
 import com.harbor.tv.player.AdditiveSeekController
 import com.harbor.tv.player.AspectZoomMode
+import com.harbor.tv.player.ChapterMark
 import com.harbor.tv.player.HarborPlayerController
 import com.harbor.tv.player.PlayerUiState
 import com.harbor.tv.player.VideoAspectCalculator
+import com.harbor.tv.player.at
+import com.harbor.tv.player.introEnd
 import com.harbor.tv.ui.PlaybackRequest
 import com.harbor.tv.ui.components.containFocusEdges
 import com.harbor.tv.ui.components.formatDuration
@@ -136,6 +140,7 @@ private enum class OsdDrawer {
     AUDIO,
     SUBTITLES,
     VIDEO,
+    CHAPTERS,
     QUEUE,
 }
 
@@ -147,6 +152,7 @@ private enum class OsdFocusTarget {
     AUDIO,
     SUBTITLES,
     VIDEO,
+    CHAPTERS,
     QUEUE,
     STATS,
 }
@@ -195,6 +201,7 @@ fun PersistentPlayerLayer(
     val osdAudioFocusRequester = remember { FocusRequester() }
     val osdSubtitleFocusRequester = remember { FocusRequester() }
     val osdVideoFocusRequester = remember { FocusRequester() }
+    val osdChaptersFocusRequester = remember { FocusRequester() }
     val osdQueueFocusRequester = remember { FocusRequester() }
     val osdStatsFocusRequester = remember { FocusRequester() }
     val osdScrubBarFocusRequester = remember { FocusRequester() }
@@ -206,7 +213,11 @@ fun PersistentPlayerLayer(
     val modalOverlayActive = state.error != null || state.wakingStatus != null
 
     LaunchedEffect(request) {
-        controller.startQueue(request.queue, request.startIndex, request.resume)
+        controller.startQueue(request.queue, request.startIndex, request.resume, request.isPlaylist)
+    }
+
+    LaunchedEffect(state.finished) {
+        if (state.finished) onStopPlayback()
     }
 
     LaunchedEffect(isPip) {
@@ -238,6 +249,7 @@ fun PersistentPlayerLayer(
             OsdFocusTarget.AUDIO -> osdAudioFocusRequester
             OsdFocusTarget.SUBTITLES -> osdSubtitleFocusRequester
             OsdFocusTarget.VIDEO -> osdVideoFocusRequester
+            OsdFocusTarget.CHAPTERS -> if (state.chapters.size > 1) osdChaptersFocusRequester else osdPlayFocusRequester
             OsdFocusTarget.QUEUE -> if (state.queue.size > 1) osdQueueFocusRequester else osdPlayFocusRequester
             OsdFocusTarget.STATS -> osdStatsFocusRequester
         }
@@ -259,6 +271,7 @@ fun PersistentPlayerLayer(
                     closingDrawer == OsdDrawer.AUDIO -> osdAudioFocusRequester
                     closingDrawer == OsdDrawer.SUBTITLES -> osdSubtitleFocusRequester
                     closingDrawer == OsdDrawer.VIDEO -> osdVideoFocusRequester
+                    closingDrawer == OsdDrawer.CHAPTERS -> resolveTargetRequester(OsdFocusTarget.CHAPTERS)
                     closingDrawer == OsdDrawer.QUEUE -> if (state.queue.size > 1) osdQueueFocusRequester else osdPlayFocusRequester
                     openedFromHidden -> osdPlayFocusRequester
                     else -> resolveTargetRequester(lastOsdTarget)
@@ -285,7 +298,9 @@ fun PersistentPlayerLayer(
 
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) controller.setSystemControlsActive(true)
             if (event == Lifecycle.Event.ON_STOP) {
+                controller.setSystemControlsActive(false)
                 controller.player.pause()
                 controller.savePlaybackProgress(force = true)
             }
@@ -317,6 +332,7 @@ fun PersistentPlayerLayer(
     val osdAccentColor = if (hdrSafe) HarborColors.HdrSafeAccent else HarborColors.Cyan
 
     val rootNavigable = !isPip && !osdVisible && activeDrawer == OsdDrawer.NONE && !modalOverlayActive && state.nextUpCountdownSec == null
+    val introEndMs = if (rootNavigable) state.chapters.introEnd(state.positionMs) else null
 
     val containerModifier = if (isPip) {
         modifier
@@ -417,7 +433,9 @@ fun PersistentPlayerLayer(
                         activeDrawer == OsdDrawer.NONE && !osdVisible && !modalOverlayActive && state.nextUpCountdownSec == null
                     ) {
                         val held = System.currentTimeMillis() - centerDownTimeMs
-                        if (held <= 500L) {
+                        if (held <= 500L && introEndMs != null) {
+                            controller.seekTo(introEndMs)
+                        } else if (held <= 500L) {
                             controller.togglePlayPause()
                             osdVisible = true
                         }
@@ -581,9 +599,23 @@ fun PersistentPlayerLayer(
                 )
             }
 
+            if (introEndMs != null) {
+                Text(
+                    text = "Press OK to skip intro",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = osdTextColor,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(32.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(HarborColors.Surface.copy(alpha = 0.92f))
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                )
+            }
+
             // Next-Up Auto-Play Card
             state.nextUpCountdownSec?.let { secs ->
-                state.nextItem?.let { next ->
+                state.autoNextItem?.let { next ->
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -600,7 +632,7 @@ fun PersistentPlayerLayer(
                             color = osdAccentColor,
                         )
                         Text(
-                            text = next.displayTitle,
+                            text = listOfNotNull(next.episodeTag, next.displayTitle).joinToString(" "),
                             style = MaterialTheme.typography.titleMedium,
                             color = osdTextColor,
                             maxLines = 2,
@@ -644,6 +676,7 @@ fun PersistentPlayerLayer(
                     audioFocusRequester = osdAudioFocusRequester,
                     subtitleFocusRequester = osdSubtitleFocusRequester,
                     videoFocusRequester = osdVideoFocusRequester,
+                    chaptersFocusRequester = osdChaptersFocusRequester,
                     queueFocusRequester = osdQueueFocusRequester,
                     statsFocusRequester = osdStatsFocusRequester,
                     scrubBarFocusRequester = osdScrubBarFocusRequester,
@@ -752,6 +785,19 @@ fun PersistentPlayerLayer(
                                 onToggleUltrawideShift = { controller.toggleUltrawideSubtitleShift() },
                                 onSetSpeed = { controller.setPlaybackSpeed(it) },
                                 onToggleNerdStats = { controller.toggleNerdStats() },
+                                onClose = { activeDrawer = OsdDrawer.NONE },
+                            )
+
+                            OsdDrawer.CHAPTERS -> ChaptersDrawer(
+                                chapters = state.chapters,
+                                current = state.chapters.at(state.positionMs),
+                                textColor = osdTextColor,
+                                accentColor = osdAccentColor,
+                                initialFocusRequester = drawerFocusRequester,
+                                onJump = { chapter ->
+                                    controller.seekTo(chapter.startMs)
+                                    activeDrawer = OsdDrawer.NONE
+                                },
                                 onClose = { activeDrawer = OsdDrawer.NONE },
                             )
 
@@ -882,6 +928,7 @@ private fun PlayerScrubSection(
     positionMs: Long,
     durationMs: Long,
     bufferedPositionMs: Long,
+    chapters: List<ChapterMark>,
     textColor: Color,
     accentColor: Color,
     scrubBarFocusRequester: FocusRequester,
@@ -951,6 +998,15 @@ private fun PlayerScrubSection(
                     .fillMaxWidth(progress)
                     .background(accentColor),
             )
+            if (durationMs > 0L && chapters.size > 1) {
+                Canvas(Modifier.fillMaxSize()) {
+                    for (chapter in chapters) {
+                        if (chapter.startMs !in 1L until durationMs) continue
+                        val x = size.width * (chapter.startMs.toFloat() / durationMs)
+                        drawLine(Color.Black, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
+                    }
+                }
+            }
         }
     }
 
@@ -958,7 +1014,14 @@ private fun PlayerScrubSection(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(formatDuration(positionMs), style = MaterialTheme.typography.bodyMedium, color = textColor)
+        Text(
+            text = listOfNotNull(formatDuration(positionMs), chapters.at(positionMs)?.title?.takeIf { chapters.size > 1 }).joinToString("  •  "),
+            style = MaterialTheme.typography.bodyMedium,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         val remMs = (durationMs - positionMs).coerceAtLeast(0L)
         Text("-${formatDuration(remMs)} / ${formatDuration(durationMs)}", style = MaterialTheme.typography.bodyMedium, color = textColor)
     }
@@ -979,6 +1042,7 @@ private fun PlayerOsdOverlay(
     audioFocusRequester: FocusRequester,
     subtitleFocusRequester: FocusRequester,
     videoFocusRequester: FocusRequester,
+    chaptersFocusRequester: FocusRequester,
     queueFocusRequester: FocusRequester,
     statsFocusRequester: FocusRequester,
     scrubBarFocusRequester: FocusRequester,
@@ -1053,6 +1117,7 @@ private fun PlayerOsdOverlay(
                 positionMs = state.positionMs,
                 durationMs = state.durationMs,
                 bufferedPositionMs = state.bufferedPositionMs,
+                chapters = state.chapters,
                 textColor = textColor,
                 accentColor = accentColor,
                 scrubBarFocusRequester = scrubBarFocusRequester,
@@ -1213,6 +1278,27 @@ private fun PlayerOsdOverlay(
                                     down = FocusRequester.Cancel
                                 },
                         )
+                    }
+                    if (state.chapters.size > 1) {
+                        item {
+                            OsdIconButton(
+                                icon = Icons.Default.Bookmarks,
+                                contentDescription = "Chapters",
+                                accentColor = accentColor,
+                                textColor = textColor,
+                                onFocused = {
+                                    focusedActionLabel = "Chapters"
+                                    onTargetFocused(OsdFocusTarget.CHAPTERS)
+                                },
+                                onClick = { onOpenDrawer(OsdDrawer.CHAPTERS) },
+                                modifier = Modifier
+                                    .focusRequester(chaptersFocusRequester)
+                                    .focusProperties {
+                                        up = scrubBarFocusRequester
+                                        down = FocusRequester.Cancel
+                                    },
+                            )
+                        }
                     }
                     if (state.queue.size > 1) {
                         item {
@@ -1725,6 +1811,48 @@ private fun VideoDrawer(
 }
 
 @Composable
+private fun ChaptersDrawer(
+    chapters: List<ChapterMark>,
+    current: ChapterMark?,
+    textColor: Color,
+    accentColor: Color,
+    initialFocusRequester: FocusRequester,
+    onJump: (ChapterMark) -> Unit,
+    onClose: () -> Unit,
+) {
+    // Focus starts on the chapter playing when the list opened, and doesn't move as playback goes on
+    val initial = remember { chapters.indexOf(current).coerceAtLeast(0) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Chapters", style = MaterialTheme.typography.titleLarge, color = textColor)
+            OutlinedButton(onClick = onClose, scale = ButtonDefaults.scale(focusedScale = 1.02f)) { Text("Close") }
+        }
+        LazyColumn(
+            state = rememberLazyListState(initialFirstVisibleItemIndex = initial),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(6.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            itemsIndexed(chapters) { idx, chapter ->
+                DrawerTrackRow(
+                    title = chapter.title,
+                    subtitle = formatDuration(chapter.startMs),
+                    selected = chapter == current,
+                    textColor = textColor,
+                    accentColor = accentColor,
+                    onClick = { onJump(chapter) },
+                    modifier = if (idx == initial) Modifier.focusRequester(initialFocusRequester) else Modifier,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun QueueDrawer(
     state: PlayerUiState,
     textColor: Color,
@@ -1757,7 +1885,7 @@ private fun QueueDrawer(
         ) {
             itemsIndexed(state.queue, key = { idx, entry -> "${entry.item.fingerprint}_$idx" }) { idx, entry ->
                 DrawerTrackRow(
-                    title = "${idx + 1}. ${entry.displayTitle}",
+                    title = "${idx + 1}. ${listOfNotNull(entry.episodeTag, entry.displayTitle).joinToString(" ")}",
                     subtitle = formatDuration(entry.effectiveDurationMs),
                     selected = idx == state.currentIndex,
                     textColor = textColor,

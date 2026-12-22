@@ -288,8 +288,12 @@ fun HomeScreen(
                             isFirstSection = !showHero && !showContinue && !showRecent && plIdx == 0,
                             isLastSection = plIdx == pinnedPlaylists.lastIndex,
                             firstItemFocusRequester = if (!showHero && !showContinue && !showRecent && plIdx == 0) primaryFocusRequester else null,
-                            onItemClick = { idx, _ -> onPlay(PlaybackRequest(entries, idx, resume = true)) },
-                            onItemLongClick = { libraryActions.openMediaMenu(it, entries, customPlaylistId = pl.id) },
+                            onItemClick = { idx, _ -> onPlay(PlaybackRequest(entries, idx, resume = true, isPlaylist = true)) },
+                            onItemLongClick = { item ->
+                                libraryActions.openMediaMenu(item, entries, customPlaylistId = pl.id) { resume ->
+                                    onPlay(PlaybackRequest(entries, entries.indexOf(item).coerceAtLeast(0), resume, isPlaylist = true))
+                                }
+                            },
                             onItemFocused = { cardArt = it.effectiveBackdropUrl },
                         )
                     }

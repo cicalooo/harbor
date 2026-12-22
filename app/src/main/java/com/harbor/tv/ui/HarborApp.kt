@@ -216,9 +216,10 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
             }
         }
         val stopPlayback: () -> Unit = {
+            // A title ending in the small player must not move focus while someone is browsing
+            if (playerMode != PlayerDisplayMode.PIP) focusContentTrigger++
             playerMode = PlayerDisplayMode.HIDDEN
             activePlayback = null
-            focusContentTrigger++
         }
         val exitApp: () -> Unit = {
             activeController?.release()

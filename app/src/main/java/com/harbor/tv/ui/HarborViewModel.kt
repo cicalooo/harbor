@@ -70,8 +70,18 @@ data class PlaybackRequest(
     val queue: List<MediaItemWithDetails>,
     val startIndex: Int,
     val resume: Boolean = true,
+    /** A film leads on to the next title only in a playlist. */
+    val isPlaylist: Boolean = false,
     val nonce: Long = System.nanoTime(),
 )
+
+/** Queues the whole show in order, so a finished season carries on into the next. Specials stay separate. */
+internal fun episodeRequest(episodes: List<MediaItemWithDetails>, item: MediaItemWithDetails, resume: Boolean): PlaybackRequest? {
+    fun isSpecial(e: MediaItemWithDetails) = (e.item.seasonNumber ?: 0) == 0
+    val queue = episodes.filter { isSpecial(it) == isSpecial(item) }
+    val idx = queue.indexOfFirst { it.item.fingerprint == item.item.fingerprint }
+    return if (idx >= 0) PlaybackRequest(queue, idx, resume) else null
+}
 
 sealed interface TmdbRatingTarget {
     data class Movie(val item: MediaItemWithDetails) : TmdbRatingTarget
@@ -922,17 +932,7 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
         resume: Boolean = true,
     ): PlaybackRequest {
         if (item.item.mediaType == MediaKind.EPISODE && item.item.showKey.isNotBlank()) {
-            val allEpisodes = db.mediaItemDao().getEpisodesForShow(item.item.showKey)
-            if (allEpisodes.isNotEmpty()) {
-                val seasonNum = item.item.seasonNumber
-                val seasonQueue = if (seasonNum != null) {
-                    allEpisodes.filter { it.item.seasonNumber == seasonNum }.ifEmpty { allEpisodes }
-                } else {
-                    allEpisodes
-                }
-                val idx = seasonQueue.indexOfFirst { it.item.fingerprint == item.item.fingerprint }.coerceAtLeast(0)
-                return PlaybackRequest(queue = seasonQueue, startIndex = idx, resume = resume)
-            }
+            episodeRequest(db.mediaItemDao().getEpisodesForShow(item.item.showKey), item, resume)?.let { return it }
         }
         if (fallbackQueue.size > 1) {
             val idx = fallbackQueue.indexOfFirst { it.item.fingerprint == item.item.fingerprint }

@@ -13,33 +13,34 @@ import java.lang.reflect.Proxy
 import java.sql.Connection
 import java.sql.DriverManager
 
+private val schemaDir = File("schemas/com.harbor.tv.data.db.HarborDatabase")
+
+internal fun schema(version: Int): JsonObject =
+    Json.parseToJsonElement(File(schemaDir, "$version.json").readText()).jsonObject["database"]!!.jsonObject
+
+internal fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
+
+/** An empty in-memory database with the exported schema of [version]. */
+internal fun createAt(version: Int): Connection {
+    val conn = DriverManager.getConnection("jdbc:sqlite::memory:")
+    conn.createStatement().use { st ->
+        for (entity in schema(version).getValue("entities").jsonArray.map { it.jsonObject }) {
+            val table = entity.text("tableName")
+            st.execute(entity.text("createSql").replace("\${TABLE_NAME}", table))
+            entity["indices"]?.jsonArray?.forEach {
+                st.execute(it.jsonObject.text("createSql").replace("\${TABLE_NAME}", table))
+            }
+            entity["contentSyncTriggers"]?.jsonArray?.forEach { st.execute(it.jsonPrimitive.content) }
+        }
+    }
+    return conn
+}
+
 /**
  * Upgrades from every exported schema version must end at exactly the current schema.
  * Room's own MigrationTestHelper needs a device; this replays the same SQL on desktop SQLite.
  */
 class HarborMigrationTest {
-
-    private val schemaDir = File("schemas/com.harbor.tv.data.db.HarborDatabase")
-
-    private fun schema(version: Int): JsonObject =
-        Json.parseToJsonElement(File(schemaDir, "$version.json").readText()).jsonObject["database"]!!.jsonObject
-
-    private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
-
-    private fun createAt(version: Int): Connection {
-        val conn = DriverManager.getConnection("jdbc:sqlite::memory:")
-        conn.createStatement().use { st ->
-            for (entity in schema(version).getValue("entities").jsonArray.map { it.jsonObject }) {
-                val table = entity.text("tableName")
-                st.execute(entity.text("createSql").replace("\${TABLE_NAME}", table))
-                entity["indices"]?.jsonArray?.forEach {
-                    st.execute(it.jsonObject.text("createSql").replace("\${TABLE_NAME}", table))
-                }
-                entity["contentSyncTriggers"]?.jsonArray?.forEach { st.execute(it.jsonPrimitive.content) }
-            }
-        }
-        return conn
-    }
 
     private fun asRoomDb(conn: Connection): SupportSQLiteDatabase = Proxy.newProxyInstance(
         SupportSQLiteDatabase::class.java.classLoader,

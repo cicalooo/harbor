@@ -109,7 +109,11 @@ While watching video (`PlayerScreen` / `PersistentPlayerLayer`), active playback
 - **Subtitles**: Switch embedded or sidecar subtitle tracks (defaults to **Forced Only**, suppressing full default subtitles while preserving forced tracks and detecting hyphenated sidecar tags like `.en-sdh.srt`, `.eng-forced.srt`, and `.pt-br.srt`) and adjust live **Subtitle Sync Offset** (ms) with a one-click reset to `0 ms`.
 - **Video**: Cycle **Aspect Mode** (`Auto / Fit (16:9)`, `Zoom / Fill`, `Stretch 16:9`, `Original (90%)`), inspect **Auto Frame Rate** (matches `1x`–`5x` panel cadence without dropping below content FPS), and toggle **Codec Nerd-Stats** (decoder, hardware vs software, resolution + aspect ratio, HDR/HDR10+ profile, FPS, bitrate, dropped frames, eARC passthrough vs PCM audio output status, buffered seconds, and the live SMB/HTTP **Buffer Health Sparkline** graph in Mbps).
 - **Queue**: View and jump between queued items or episodes (automatically scrolls and focuses the currently playing item).
+- **Chapters**: For files with chapters, marks on the progress bar, the current chapter's name beside the time, and a list to jump from.
+- **Skip Intro**: When a chapter is named "Intro", "Opening" or similar and lasts up to three minutes, press **OK** while the prompt shows to jump past it. Files without named chapters don't get the prompt.
 - **Next-Up Prompt**: Offers the next episode near the end of an episode when **Next-Up Auto-Play** is enabled (receives D-pad focus cleanly for one-click skip or dismiss).
+- **What plays next**: A show carries on from one season into the next; specials are kept separate. A film leads on to another title only in a playlist. When nothing follows, the player closes. **Continue Watching** keeps one card per show: the episode in progress, or the next unwatched one.
+- **Voice and system controls**: Play, pause, stop, skip and seek commands from the TV's assistant or other system media controls reach Harbor while it's on screen.
 
 ---
 
