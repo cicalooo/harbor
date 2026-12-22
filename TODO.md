@@ -11,12 +11,9 @@ The rest shipped in 1.2.1.
 
 ## Pass 2: Everyday watching
 
-- **Keep shows in Continue Watching (M).** A show leaves the row when you finish an episode. Offer the next unwatched one.
-- **Carry on into the next season (S).** Autoplay stops at the end of a season.
-- **Don't autoplay another film (S).** When a film ends, the next film in the list starts. Limit this to playlists.
-- **Chapters (M).** Marks on the progress bar and a way to jump between them. The installed Media3 version includes MKV chapter support.
-- **Skip Intro (S, after chapters).** A button when a file's chapters are named "Intro" or similar.
-- **Voice and system media controls (M).** Harbor doesn't register with Android as a media player.
+The rest shipped in 1.3.0.
+
+- **Remove from Continue Watching (S).** A show you gave up on stays in the row until 20 newer titles push it out. Add an entry to the hold menu.
 - **Pictures while seeking (L).** A second 4K decode during playback may stutter, so try it on the TV first.
 
 ## Pass 3: Finding things
