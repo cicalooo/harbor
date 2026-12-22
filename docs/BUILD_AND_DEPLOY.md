@@ -92,13 +92,14 @@ If you switch to a dedicated production release keystore:
 
 ## 5. Test Suite Overview
 
-Unit tests live under `app/src/test/java/com/harbor/tv/` (27 suites, 82 unit tests):
+Unit tests live under `app/src/test/java/com/harbor/tv/` (28 suites, 88 unit tests):
 
 | Test Class | Coverage |
 |---|---|
 | `data/db/FtsQuerySanitizerTest.kt` | FTS4 punctuation/operator sanitization and SQL `LIKE` wildcard escaping |
-| `data/db/HarborMigrationTest.kt` | Replays every Room migration from each exported schema (v1–v5) on desktop SQLite and checks the result matches the current schema exactly |
+| `data/db/HarborMigrationTest.kt` | Replays every Room migration from each exported schema (v1–v7) on desktop SQLite and checks the result matches the current schema exactly |
 | `data/fingerprint/MediaFingerprintTest.kt` | Deterministic SHA-256 fingerprints across UPnP/SMB/USB titles and paths, preserving `.1x01`/`.2024` non-extension suffixes |
+| `data/sync/SyncRecordsTest.kt` | First sync, joining TVs, newest-history-wins conflicts, playlist deletion, and dropping values from other versions |
 | `data/settings/SubtitleColorPresetTest.kt` | SDR and HDR-safe subtitle color presets and defaults (`SubtitleColorPreset.YELLOW`) |
 | `metadata/FilenameParserTest.kt` | 4K DV movies, Beacon `Dark Matter` / `MobLand` episodes, multi-episode patterns, joined `1080pWEBRip` tokens, numeric episode titles, future title years (`2049`) |
 | `metadata/TmdbScraperLogicTest.kt` | `mergePreservedFields` custom title lock & rating preservation across rescrapes, polymorphic `/account_states` `rated` parsing, `0.5`–`10.0` step snapping |
@@ -128,10 +129,10 @@ Unit tests live under `app/src/test/java/com/harbor/tv/` (27 suites, 82 unit tes
 
 ## 6. Troubleshooting
 
-- **UPnP server not found by SSDP scan**: Ensure `CHANGE_WIFI_MULTICAST_STATE` / LAN multicast is allowed on the router, or add the server directly via **Files & Sources → + Add Source → UPnP URL** (or **Settings → Web Config**).
+- **UPnP server not found by SSDP scan**: Ensure `CHANGE_WIFI_MULTICAST_STATE` / LAN multicast is allowed on the router, or add the server directly via **Files & Sources → + Add → UPnP URL** (or **Settings → Web Config**).
 - **Cleartext LAN HTTP streams & Web Config**: `app/src/main/res/xml/network_security_config.xml` sets `cleartextTrafficPermitted="true"` so local UPnP servers and the on-demand LAN Web Config server (`http://<tv-ip>:8080..8089/?token=<pin>`) work over plain `http://`.
 - **Sleeping NAS / Wake-on-LAN**: Add the server's MAC address in the SMB/UPnP source settings (`macAddress`); Harbor sends UDP magic packets (`255.255.255.255` + subnet broadcast on ports `9`/`7`) and retries for up to 30 seconds on reachability failures.
-- **Unscraped media appearing in Library from older builds**: Run **Settings → Library & Folders → Clean Unscraped Cache** to purge leftover unscraped `media_items` rows via `deleteUnscrapedOrphans()`.
+- **Unscraped media appearing in Library from older builds**: Run **Settings → Library → Clean Unscraped Cache** to purge leftover unscraped `media_items` rows via `deleteUnscrapedOrphans()`.
 - **AV1 4K hybrid HDR10 + Dolby Vision playback**: `HarborExtractorsFactory` / `VideoFormatSanitizer` rewrite mismatched `dvhe.08.*` container metadata on `av1C` streams and fall back automatically to the hardware `video/av01` HDR10/HDR10+ base layer after 4.5s if DV decoding stalls before the first frame.
-- **TV Shows not grouping or scraping**: Verify the root TV folder on your source is marked as **TV Shows** (not **Films**) in **Files & Sources → Mark** and trigger **TV Shows → Scrape Unmatched** or **Settings → Metadata (TMDB) → Scan & Scrape All Library Folders**.
-- **Room Schema Changes**: Always increment `@Database(version = ...)` in `HarborDatabase.kt` and supply an explicit `Migration(old, new)` (following `MIGRATION_1_2` through `MIGRATION_4_5`) so existing user libraries and TMDB keys remain intact.
+- **TV Shows not grouping or scraping**: Verify the root TV folder on your source is marked as **TV Shows** (not **Films**) in **Files & Sources → Mark** and run **Settings → Library → Scan & Scrape All Library Folders**.
+- **Room Schema Changes**: Always increment `@Database(version = ...)` in `HarborDatabase.kt` and supply an explicit `Migration(old, new)` (following `MIGRATION_1_2` through `MIGRATION_6_7`) so existing user libraries and TMDB keys remain intact.
