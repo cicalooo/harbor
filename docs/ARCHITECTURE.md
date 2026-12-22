@@ -21,6 +21,7 @@ Harbor is structured as a single-module Android TV Jetpack Compose application (
 ```text
 app/src/main/java/com/harbor/tv/
 ├── HarborApplication.kt          # Application singletons & Coil ImageLoader (video_thumbs + HTTP)
+├── CrashLog.kt                   # Saves the last crash for Settings > About
 ├── MainActivity.kt               # Single-activity TV entry point (Compose setContent)
 ├── data/
 │   ├── backup/

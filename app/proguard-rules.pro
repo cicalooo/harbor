@@ -1,3 +1,7 @@
+# Keeps saved crash details readable. Harbor is open source, so there is nothing to hide
+-dontobfuscate
+-keepattributes SourceFile,LineNumberTable
+
 # SMBj & BouncyCastle
 -keep class com.hierynomus.** { *; }
 -keep class org.bouncycastle.** { *; }

@@ -4,6 +4,7 @@ import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -47,6 +50,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,8 +75,8 @@ import com.harbor.tv.metadata.TmdbScraper
 import com.harbor.tv.metadata.TmdbSearchCandidate
 import com.harbor.tv.ui.HarborViewModel
 import com.harbor.tv.ui.theme.HarborColors
-import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 data class HoldMenuAction(
     val id: String,
@@ -262,6 +267,7 @@ fun HoldActionMenuDialog(
     }
 }
 
+/** The highlight stays on the buttons; Up and Down scroll a [message] that is too long to fit. */
 @Composable
 fun ConfirmActionDialog(
     title: String,
@@ -269,6 +275,7 @@ fun ConfirmActionDialog(
     confirmLabel: String,
     destructive: Boolean = true,
     defaultFocusCancel: Boolean = false,
+    messageStyle: TextStyle = MaterialTheme.typography.bodyLarge,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -276,15 +283,29 @@ fun ConfirmActionDialog(
     LaunchedEffect(Unit) {
         firstFocus.requestFocusWithRetry()
     }
+    val scroll = rememberScrollState()
+    val scrolls = scroll.canScrollForward || scroll.canScrollBackward
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val btnScale = ButtonDefaults.scale(focusedScale = 1.03f)
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .widthIn(min = 420.dp, max = 580.dp)
+                .heightIn(max = 460.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(HarborColors.Surface)
                 .padding(24.dp)
                 .guardDialogSelectKeyUp()
+                .onPreviewKeyEvent { ev ->
+                    val step = when (ev.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> -100.dp
+                        KeyEvent.KEYCODE_DPAD_DOWN -> 100.dp
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (scrolls && ev.type == KeyEventType.KeyDown) scope.launch { scroll.animateScrollBy(with(density) { step.toPx() }) }
+                    scrolls
+                }
                 .focusGroup(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -295,11 +316,15 @@ fun ConfirmActionDialog(
             )
             Text(
                 text = message,
-                style = MaterialTheme.typography.bodyLarge,
+                style = messageStyle,
                 color = HarborColors.TextSecondary,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(scroll),
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Button(
@@ -332,6 +357,9 @@ fun ConfirmActionDialog(
                         .containFocusEdges(blockRight = true, blockUp = true, blockDown = true),
                 ) {
                     Text("Cancel")
+                }
+                if (scrolls) {
+                    Text("Up and Down scroll", style = MaterialTheme.typography.bodyMedium, color = HarborColors.TextSecondary)
                 }
             }
         }

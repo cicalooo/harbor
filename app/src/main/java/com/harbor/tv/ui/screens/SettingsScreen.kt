@@ -77,6 +77,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.harbor.tv.BuildConfig
+import com.harbor.tv.CrashLog
 import com.harbor.tv.HarborApplication
 import com.harbor.tv.data.backup.DatabaseBackupManager
 import com.harbor.tv.data.db.FileBrowserViewMode
@@ -162,6 +163,9 @@ fun SettingsScreen(
     var editingSmbPath by remember { mutableStateOf(false) }
     var showTmdbSignIn by remember { mutableStateOf(false) }
     var showExcludedDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var lastCrash by remember { mutableStateOf(CrashLog.read(context)) }
+    var showLastCrash by remember { mutableStateOf(false) }
     var smbBackupPath by remember { mutableStateOf("harbor-backup.db") }
     var selectedSmbBackupIdx by remember { mutableIntStateOf(0) }
     var confirmSmbRestoreTarget by remember { mutableStateOf<com.harbor.tv.data.db.MediaSourceEntity?>(null) }
@@ -927,10 +931,21 @@ fun SettingsScreen(
                                 subtitle = "Hardware MediaCodec SurfaceView pipeline with NextLib FFmpeg audio fallback, SSDP/SOAP UPnP, SMBj 32 MB ring buffer, and Room FTS4.",
                                 actionLabel = "v${BuildConfig.VERSION_NAME}",
                                 isFirstRow = true,
-                                isLastRow = true,
+                                isLastRow = lastCrash == null,
                                 modifier = Modifier.focusRequester(firstSettingFocusRequester),
                                 onClick = {},
                             )
+                        }
+                        lastCrash?.let { crash ->
+                            item {
+                                SettingActionRow(
+                                    title = "Last crash",
+                                    subtitle = crash.lines().take(2).joinToString("\n").take(300),
+                                    actionLabel = "View",
+                                    isLastRow = true,
+                                    onClick = { showLastCrash = true },
+                                )
+                            }
                         }
                         item {
                             Text(
@@ -944,6 +959,24 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    lastCrash?.takeIf { showLastCrash }?.let { crash ->
+        ConfirmActionDialog(
+            title = "Last crash",
+            message = crash.lines().joinToString("\n") { it.trim() },
+            messageStyle = MaterialTheme.typography.bodyMedium,
+            confirmLabel = "Clear",
+            destructive = false,
+            defaultFocusCancel = true,
+            onConfirm = {
+                // Its row is about to go, so the highlight moves first
+                firstSettingFocusRequester.requestFocus()
+                CrashLog.clear(context)
+                lastCrash = null
+            },
+            onDismiss = { showLastCrash = false },
+        )
     }
 
     if (editingTmdbKey) {

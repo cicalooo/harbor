@@ -143,4 +143,4 @@ Settings opens as a grid of tiles, each showing its current state. **OK** opens 
    - **Settings**: the same groups as on the TV. Each change is saved straight away.
    - Backup and restore, clearing artwork, TMDB account sign-in and adding USB drives stay on the TV. The page isn't encrypted, so use it on a network you trust.
 9. **Storage & Backup**: Clear artwork disk cache, switch target SMB share (when multiple SMB shares are saved), and export or restore atomic `VACUUM INTO` `.db` backups via USB/SAF or SMB. Restores display a confirmation dialog, validate the SQLite schema before applying (rolling back automatically if corrupt), stop any active playback, and refresh all library views immediately without restarting Harbor.
-10. **About Harbor**: Version and engine overview.
+10. **About Harbor**: Version and engine overview. If Harbor has crashed, **Last crash** shows when and why. It stays on the TV and is never sent anywhere; open it to clear it.
