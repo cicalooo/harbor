@@ -29,6 +29,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
@@ -430,20 +431,27 @@ class HarborPlayerController(
             decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
             lastAudioChannels = format.channelCount.takeIf { it > 0 } ?: 2
-            val isPassthrough = renderersFactory.supportsAudioPassthrough(format)
             _state.value = _state.value.copy(
                 nerdStats = _state.value.nerdStats.copy(
-                    audioDecoderName = if (isPassthrough) {
-                        "Bitstream Passthrough (eARC)"
-                    } else {
-                        _state.value.nerdStats.audioDecoderName.takeUnless { it == "Bitstream Passthrough (eARC)" }.orEmpty()
-                    },
                     audioCodec = format.sampleMimeType.orEmpty().substringAfter('/'),
                     audioChannels = format.channelCount,
                     audioSampleRateHz = format.sampleRate,
                 ),
             )
             applyNightModeEffect()
+        }
+
+        // Asking the audio sink instead would crash: it may only be used on the playback thread
+        override fun onAudioTrackInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            audioTrackConfig: AudioSink.AudioTrackConfig,
+        ) {
+            val stats = _state.value.nerdStats
+            _state.value = _state.value.copy(
+                nerdStats = stats.copy(
+                    audioDecoderName = CodecStatsResolver.audioDecoderLabel(audioTrackConfig.encoding, stats.audioDecoderName),
+                ),
+            )
         }
 
         override fun onDroppedVideoFrames(

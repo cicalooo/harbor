@@ -93,4 +93,13 @@ class CodecStatsResolverTest {
             ),
         )
     }
+
+    @Test
+    fun audioDecoderLabel_followsWhatTheTvSendsOut() {
+        val passthrough = CodecStatsResolver.PASSTHROUGH_LABEL
+        assertEquals(passthrough, CodecStatsResolver.audioDecoderLabel(C.ENCODING_E_AC3, ""))
+        assertEquals(passthrough, CodecStatsResolver.audioDecoderLabel(C.ENCODING_DOLBY_TRUEHD, "ffmpeg-truehd"))
+        assertEquals("ffmpeg-truehd", CodecStatsResolver.audioDecoderLabel(C.ENCODING_PCM_16BIT, "ffmpeg-truehd"))
+        assertEquals("", CodecStatsResolver.audioDecoderLabel(C.ENCODING_PCM_FLOAT, passthrough))
+    }
 }

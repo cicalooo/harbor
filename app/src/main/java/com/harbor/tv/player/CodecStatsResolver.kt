@@ -3,6 +3,7 @@ package com.harbor.tv.player
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import kotlin.math.abs
 
 /**
@@ -11,6 +12,15 @@ import kotlin.math.abs
  */
 @UnstableApi
 object CodecStatsResolver {
+
+    const val PASSTHROUGH_LABEL = "Bitstream Passthrough (eARC)"
+
+    /** [outputEncoding] is what the TV really sends out; anything but PCM is decoded by the soundbar or receiver. */
+    fun audioDecoderLabel(outputEncoding: Int, decoderName: String): String = when {
+        !Util.isEncodingLinearPcm(outputEncoding) -> PASSTHROUGH_LABEL
+        decoderName == PASSTHROUGH_LABEL -> ""
+        else -> decoderName
+    }
 
     private val STANDARD_RATES = floatArrayOf(
         23.976f, 24.0f, 25.0f, 29.97f, 30.0f, 50.0f, 59.94f, 60.0f,

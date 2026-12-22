@@ -193,7 +193,11 @@ fun HomeScreen(
                         isFirstSection = !showHero,
                         isLastSection = !showRecent && !showPinnedSection,
                         firstItemFocusRequester = if (!showHero) primaryFocusRequester else null,
-                        onItemClick = { idx, _ -> onPlay(PlaybackRequest(continueWatching, idx, resume = true)) },
+                        onItemClick = { _, item ->
+                            scope.launch {
+                                onPlay(viewModel.buildContextualPlaybackRequest(item, fallbackQueue = continueWatching, resume = true))
+                            }
+                        },
                         onItemLongClick = { libraryActions.openMediaMenu(it, continueWatching) },
                         onItemFocused = { cardArt = it.effectiveBackdropUrl },
                     )

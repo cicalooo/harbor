@@ -31,9 +31,6 @@ class HarborRenderersFactory(
     @Volatile
     private var currentSubtitleOffsetMs: Long = 0L
 
-    @Volatile
-    private var delegateAudioSink: DefaultAudioSink? = null
-
     init {
         setDecoderManager(
             DecoderManager(
@@ -52,12 +49,6 @@ class HarborRenderersFactory(
         }
     }
 
-    fun supportsAudioPassthrough(format: Format): Boolean {
-        if (!earcPassthroughProvider()) return false
-        if (format.sampleMimeType == MimeTypes.AUDIO_RAW) return false
-        return delegateAudioSink?.supportsFormat(format) == true
-    }
-
     override fun buildAudioSink(
         context: Context,
         enableFloatOutput: Boolean,
@@ -70,7 +61,6 @@ class HarborRenderersFactory(
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(audioDelayProcessor))
             .build()
-        delegateAudioSink = defaultSink
         return object : ForwardingAudioSink(defaultSink) {
             override fun supportsFormat(format: Format): Boolean {
                 if (!earcPassthroughProvider() && format.sampleMimeType != MimeTypes.AUDIO_RAW) {

@@ -425,8 +425,8 @@ private fun BoxScope.PosterCardArtwork(entry: MediaItemWithDetails, compact: Boo
         modifier = Modifier.fillMaxSize(),
     )
     if (entry.isWatched) WatchedMark(Modifier.align(Alignment.TopEnd).padding(6.dp))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
     ) {
         entry.episodeTag?.let { TechBadge(label = it) }

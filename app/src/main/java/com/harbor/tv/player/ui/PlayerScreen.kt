@@ -577,7 +577,7 @@ fun PersistentPlayerLayer(
                     accentColor = osdAccentColor,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(24.dp),
+                        .padding(start = 24.dp, end = 24.dp, top = if (osdVisible) 76.dp else 24.dp),
                 )
             }
 
