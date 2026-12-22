@@ -129,6 +129,10 @@ Settings opens as a grid of tiles, each showing its current state. **OK** opens 
    - eARC, night mode, frame rate matching, ambient effects and audio delay stay per TV. SMB and USB folders and SMB passwords are never sent.
    - **TMDB Sign-In** is off by default because Beacon has no login: anyone on your network could read it.
    - Renamed titles, removed (excluded) items and ratings are not synced.
-8. **Web Config**: Starts an on-demand local HTTP server (`Ktor CIO`, ports `8080–8089`) protected by a per-session **6-digit PIN** (rate-limited after 5 failed attempts with same-origin form verification) and displays a scannable **QR code**. Open the URL on a phone or laptop on the same LAN to type/paste TMDB keys, add SMB shares (including Wake-on-LAN MAC addresses), add UPnP URLs, or create playlists. Leaving the Web Config pane stops the HTTP server automatically.
+8. **Web Config**: Manage Harbor from a phone or laptop on the same network. Scan the **QR code**, or open the address and enter the **6-digit PIN** once. Keep this page open on the TV while you make changes: leaving it turns the web page off.
+   - **Sources**: add, edit, test and remove SMB shares and DLNA servers, including Wake-on-LAN addresses. Removing a source also erases watch history and playlist entries for its videos; your files are not touched.
+   - **Playlists**: create, rename, reorder, pin and remove them, and add films or episodes by searching your library.
+   - **Settings**: the same groups as on the TV. Each change is saved straight away.
+   - Backup and restore, clearing artwork, TMDB account sign-in and adding USB drives stay on the TV. The page isn't encrypted, so use it on a network you trust.
 9. **Storage & Backup**: Clear artwork disk cache, switch target SMB share (when multiple SMB shares are saved), and export or restore atomic `VACUUM INTO` `.db` backups via USB/SAF or SMB. Restores display a confirmation dialog, validate the SQLite schema before applying (rolling back automatically if corrupt), stop any active playback, and refresh all library views immediately without restarting Harbor.
 10. **About Harbor**: Version and engine overview.

@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Harbor Web Config</title>
+<style>
+/* Harbor Cyan until the TV sends its own theme */
+:root {
+  color-scheme: dark;
+  --bg: #0E1014; --surface: #181B22; --raised: #202530; --high: #282F3D; --line: #2A3140;
+  --accent: #24B9FA; --on-accent: #06131F; --container: #10374F;
+  --text: #ECEFF4; --soft: #A9B2C0; --danger: #FF7A8A; --ok: #4ADE80;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 26px; line-height: 1.2; font-weight: 650; letter-spacing: -0.01em; }
+h2 { font-size: 18px; font-weight: 600; }
+.soft { color: var(--soft); font-size: 14px; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.btn { min-height: 44px; padding: 9px 18px; border: 0; border-radius: 22px; background: var(--high); cursor: pointer; font-weight: 550; }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.danger { background: transparent; color: var(--danger); box-shadow: inset 0 0 0 1px currentColor; }
+.btn:disabled { opacity: .45; cursor: default; }
+.icon { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; font-size: 18px; color: var(--soft); }
+.icon:hover:not(:disabled) { background: var(--high); color: var(--text); }
+.icon:disabled { opacity: .25; cursor: default; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+label.field { display: grid; gap: 6px; font-size: 14px; color: var(--soft); }
+input[type=text], input[type=password], input[type=search], select {
+  width: 100%; min-height: 46px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--bg); color: var(--text); font-size: 16px;
+}
+form { display: grid; gap: 14px; }
+
+/* Shell: tabs along the bottom on a phone, a side menu like the TV's on a laptop */
+#app { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+#status { display: flex; align-items: center; gap: 10px; padding: 12px 18px; font-size: 14px; color: var(--soft); }
+#status::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); flex: none; }
+main { width: 100%; max-width: 760px; padding: 10px 18px 32px; display: grid; gap: 22px; align-content: start; }
+nav { position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface); border-top: 1px solid var(--line); padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); }
+nav button { min-height: 48px; border: 0; border-radius: 24px; background: transparent; color: var(--soft); font-weight: 550; cursor: pointer; }
+nav button[aria-current=page] { background: var(--container); color: var(--text); }
+@media (min-width: 820px) {
+  #app { grid-template: auto 1fr / 220px 1fr; }
+  #status { grid-column: 1 / -1; padding: 16px 28px; }
+  nav { position: static; order: -1; grid-row: 2; display: flex; flex-direction: column; gap: 6px; background: transparent; border: 0; padding: 12px 14px 12px 20px; }
+  nav button { text-align: left; padding: 0 20px; }
+  main { grid-row: 2; grid-column: 2; padding: 12px 40px 60px 28px; }
+}
+
+.head { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; justify-content: space-between; }
+.list { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: 16px; overflow: hidden; }
+.list > li + li { border-top: 1px solid var(--line); }
+.item { display: flex; align-items: center; gap: 14px; padding: 14px 18px; width: 100%; min-height: 68px; border: 0; background: none; text-align: left; }
+button.item { cursor: pointer; }
+button.item:hover { background: var(--raised); }
+button.item:focus-visible { outline-offset: -3px; }
+.grow { flex: 1; min-width: 0; }
+.grow > * { overflow-wrap: anywhere; }
+.name { font-weight: 550; }
+.panel { padding: 6px 18px 20px; display: grid; gap: 16px; }
+.warn { background: #331A20; border-radius: 12px; padding: 16px; display: grid; gap: 12px; }
+.result.ok { color: var(--ok); } .result.bad { color: var(--danger); }
+.num { width: 26px; text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; }
+
+details { border-radius: 16px; background: var(--surface); }
+details + details { margin-top: 10px; }
+summary { padding: 16px 18px; cursor: pointer; display: flex; gap: 14px; align-items: center; list-style: none; border-radius: 16px; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "›"; font-size: 24px; line-height: 1; color: var(--soft); transition: rotate .15s; }
+details[open] > summary::after { rotate: 90deg; }
+.setting { display: flex; align-items: center; gap: 18px; padding: 13px 18px; border-top: 1px solid var(--line); }
+.setting select { width: auto; max-width: 50%; }
+.switch { appearance: none; flex: none; width: 52px; height: 30px; margin: 0; border-radius: 15px; background: var(--high); position: relative; cursor: pointer; transition: background .15s; }
+.switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--soft); transition: left .15s, background .15s; }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { left: 26px; background: var(--on-accent); }
+
+#toast { position: fixed; left: 50%; bottom: 92px; translate: -50% 0; background: var(--text); color: var(--bg); padding: 11px 20px; border-radius: 22px; font-weight: 550; max-width: 90vw; }
+.gate { min-height: 100dvh; display: grid; place-content: center; gap: 22px; padding: 24px; max-width: 420px; margin: 0 auto; }
+.gate input { font-size: 32px; letter-spacing: .28em; text-align: center; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<section class="gate" id="gate" hidden>
+  <div><h1>Connect to Harbor</h1><p class="soft" style="margin-top:8px">Enter the PIN shown on your TV. Scanning the QR code skips this step.</p></div>
+  <form id="pinForm">
+    <label class="field">PIN<input id="pin" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000"></label>
+    <p class="result bad" id="pinError" role="alert"></p>
+    <button class="btn primary">Connect</button>
+  </form>
+</section>
+
+<section class="gate" id="stopped" hidden>
+  <div><h1>The TV stopped listening</h1><p class="soft" style="margin-top:8px">Harbor only accepts changes while Web Config is open on the TV. Everything you saved before this is kept.</p></div>
+  <p>On the TV, open Settings, then Web Config. Then scan the new QR code or enter the new PIN.</p>
+  <button class="btn primary" id="reconnect">Enter the new PIN</button>
+</section>
+
+<div id="app" hidden>
+  <div id="status">Connected. Keep Web Config open on the TV while you make changes.</div>
+  <main id="main" tabindex="-1"></main>
+  <nav aria-label="Pages">
+    <button data-tab="sources">Sources</button><button data-tab="playlists">Playlists</button><button data-tab="settings">Settings</button>
+  </nav>
+</div>
+<div id="toast" role="status" hidden></div>
+
+<script>
+const $ = s => document.querySelector(s);
+// Text always goes in as text, never as HTML: names come from files and servers
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === false || v == null) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value' || k === 'checked') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat().filter(k => k != null && k !== false));
+  return el;
+}
+let toastTimer;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 3000); }
+const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/* Connection. The QR code carries the PIN after #, which browsers never send. */
+let pin = '', state = null;
+function takePin() {
+  const given = location.hash.slice(1);
+  if (given) { sessionStorage.setItem('pin', given); history.replaceState(null, '', location.pathname); }
+  pin = sessionStorage.getItem('pin') || '';
+}
+class Gone extends Error {}
+async function api(path, body, signal) {
+  let r;
+  try {
+    r = await fetch('/api/' + path, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'X-Harbor-Pin': pin }, body: JSON.stringify(body || {}) });
+  } catch { if (!$('#app').hidden) show('stopped'); throw new Gone(); }
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 403 || r.status === 429) { askPin(state && r.status === 403 ? 'The TV has a new PIN. Enter it to carry on.' : data.error); throw new Gone(); }
+  if (!r.ok) throw new Error(data.error || 'The TV couldn’t do that. Try again.');
+  return data;
+}
+function show(which) { for (const id of ['gate', 'app', 'stopped']) $('#' + id).hidden = id !== which; }
+function askPin(problem) { pin = ''; sessionStorage.removeItem('pin'); show('gate'); $('#pinError').textContent = problem || ''; $('#pin').value = ''; $('#pin').focus(); }
+async function connect() {
+  const first = !state;
+  try { use(await api('state')); } catch (e) {
+    if (!(e instanceof Gone)) askPin(e.message);
+    else if ($('#gate').hidden) show('stopped');
+    else if (!$('#pinError').textContent) $('#pinError').textContent = 'The TV isn’t answering. Check that Web Config is open on it.';
+    return;
+  }
+  show('app');
+  // After a break, leave the open form alone so nothing typed is lost
+  if (first || !$('#main form')) render();
+}
+function use(s) { state = s; for (const [k, v] of Object.entries(s.theme)) document.documentElement.style.setProperty('--' + k, v); }
+setInterval(async () => {
+  if (document.hidden || !pin || !$('#gate').hidden) return;
+  try { await api('ping', {}, AbortSignal.timeout(8000)); if (!$('#stopped').hidden) connect(); } catch {}
+}, 10000);
+
+/* Runs one change: locks the button, then redraws with what the TV answered, or explains the problem. */
+async function change(button, path, body, { done, problem, then } = {}) {
+  if (button) button.disabled = true;
+  try {
+    const answer = await api(path, body);
+    use(answer);
+    if (then) then(answer);
+    render();
+    if (done) toast(done);
+  } catch (e) {
+    if (e instanceof Gone) return;
+    if (problem) { problem.className = 'result bad'; problem.textContent = e.message; } else toast(e.message);
+  } finally { if (button) button.disabled = false; }
+}
+/* Runs a check that changes nothing, and shows the answer next to the button. */
+async function check(button, path, body, result) {
+  button.disabled = true; result.className = 'result'; result.textContent = 'Checking…';
+  try { result.textContent = (await api(path, body)).message; result.className = 'result ok'; }
+  catch (e) { result.textContent = e instanceof Gone ? '' : e.message; result.className = 'result bad'; }
+  finally { button.disabled = false; }
+}
+
+let tab = 'sources', openSource = null, openPlaylist = null, removing = false, query = '';
+function go(t) { tab = t; openSource = openPlaylist = null; removing = false; query = ''; render(); $('#main').focus({ preventScroll: true }); scrollTo(0, 0); }
+function render() {
+  document.querySelectorAll('nav button').forEach(b => b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  const list = state.playlists.find(p => p.id === openPlaylist);
+  $('#main').replaceChildren(...(tab === 'sources' ? sourcesPage() : tab === 'settings' ? settingsPage() : list ? playlistPage(list) : playlistsPage()).filter(Boolean));
+}
+const field = (label, attrs) => h('label', { class: 'field' }, label, h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'none', ...attrs }));
+const values = form => Object.fromEntries(new FormData(form));
+
+function removeBox(name, warning, path, id, done) {
+  return h('div', { class: 'warn' }, h('p', { class: 'name' }, `Remove ${name}?`), h('p', {}, warning),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn danger', type: 'button', onclick: e => change(e.target, path, { id }, { done, then: () => { removing = false; openSource = openPlaylist = null; } }) }, 'Remove'),
+      h('button', { class: 'btn', type: 'button', onclick: () => { removing = false; render(); } }, 'Keep')));
+}
+
+/* Sources */
+function sourceForm(s) {
+  const isNew = !s.id, smb = s.kind === 'SMB';
+  const result = h('p', { class: 'result', role: 'status' });
+  const save = h('button', { class: 'btn primary' }, isNew ? 'Connect and save' : 'Save');
+  const f = h('form', { onsubmit: e => {
+    e.preventDefault(); result.className = 'result'; result.textContent = 'Connecting…';
+    change(save, 'source/save', { id: s.id, kind: s.kind, ...values(f) }, { done: 'Saved', problem: result, then: () => openSource = null });
+  } },
+    smb ? [field('Name', { name: 'name', value: s.name || '', placeholder: 'NAS Movies', autocapitalize: 'words' }),
+      field('Host or IP address', { name: 'host', value: s.host || '', placeholder: '192.0.2.10', required: true }),
+      field('Share name', { name: 'share', value: s.share || '', placeholder: 'media', required: true }),
+      field('Username (leave empty for guest)', { name: 'user', value: s.user || '' }),
+      field(isNew ? 'Password' : 'Password (leave empty to keep the saved one)', { name: 'password', type: 'password', autocomplete: 'new-password' })]
+      : isNew ? field('Server address', { name: 'address', placeholder: 'http://192.0.2.10:8322/', required: true, inputmode: 'url' })
+      : h('p', { class: 'soft' }, `Address: ${s.address}. Harbor finds this server again by itself if its address changes.`),
+    field('MAC address, to wake it from sleep (optional)', { name: 'mac', value: s.mac || '', placeholder: 'AA:BB:CC:DD:EE:FF' }),
+    result,
+    h('div', { class: 'actions' }, save,
+      isNew ? h('button', { class: 'btn', type: 'button', onclick: () => { openSource = null; render(); } }, 'Cancel')
+        : [h('button', { class: 'btn', type: 'button', onclick: e => check(e.target, 'source/test', { id: s.id }, result) }, 'Test saved connection'),
+          h('button', { class: 'btn danger', type: 'button', onclick: () => { removing = true; render(); } }, 'Remove')]));
+  return f;
+}
+function sourcesPage() {
+  const add = kind => { openSource = { kind }; removing = false; render(); $('#main form input').focus(); };
+  const about = s => ({ UPNP: 'DLNA server', SMB: `Network share, //${s.host}/${s.share}`, USB: 'Plugged into the TV' })[s.kind];
+  const open = s => openSource && openSource.id === s.id;
+  const body = s => removing ? removeBox(s.name, `This also erases watch history, resume points and playlist entries for its ${count(s.videos, 'video')}. Your files are not touched.`, 'source/remove', s.id, 'Source removed')
+    : s.kind === 'USB' ? [h('p', { class: 'soft' }, 'USB drives are added on the TV. You can remove this one here.'), h('div', { class: 'actions' }, h('button', { class: 'btn danger', onclick: () => { removing = true; render(); } }, 'Remove'))]
+    : sourceForm(s);
+  return [
+    h('div', { class: 'head' }, h('div', {}, h('h1', {}, 'Sources'), h('p', { class: 'soft' }, 'Where Harbor finds your films and shows')),
+      h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => add('SMB') }, 'Add network share'), h('button', { class: 'btn', onclick: () => add('UPNP') }, 'Add DLNA server'))),
+    openSource && !openSource.id && h('div', { class: 'list' }, h('div', { class: 'panel', style: 'padding-top:18px' }, h('h2', {}, openSource.kind === 'SMB' ? 'New network share' : 'New DLNA server'), sourceForm(openSource))),
+    state.sources.length ? h('ul', { class: 'list' }, state.sources.map(s => h('li', {},
+      h('button', { class: 'item', 'aria-expanded': String(!!open(s)), onclick: () => { openSource = open(s) ? null : s; removing = false; render(); } },
+        h('div', { class: 'grow' }, h('div', { class: 'name' }, s.name), h('div', { class: 'soft' }, about(s))), h('span', { class: 'soft' }, count(s.videos, 'video'))),
+      open(s) && h('div', { class: 'panel' }, body(s)))))
+      : h('p', {}, 'No sources yet. Add a network share or a DLNA server to fill your library.'),
+  ];
+}
+
+/* Playlists */
+function playlistsPage() {
+  const result = h('p', { class: 'result', role: 'status' }), create = h('button', { class: 'btn primary' }, 'Create playlist');
+  const form = h('form', { onsubmit: e => { e.preventDefault();
+    change(create, 'playlist/create', values(form), { done: 'Playlist created', problem: result, then: a => { openPlaylist = a.created; scrollTo(0, 0); } }); } },
+    field('New playlist', { name: 'name', placeholder: 'Name', required: true, autocapitalize: 'sentences' }), result, h('div', { class: 'actions' }, create));
+  return [h('div', {}, h('h1', {}, 'Playlists'), h('p', { class: 'soft' }, 'Open one to rename it, change the order or add titles')),
+    state.playlists.length && h('ul', { class: 'list' }, state.playlists.map(p => h('li', {}, h('button', { class: 'item', onclick: () => { openPlaylist = p.id; render(); scrollTo(0, 0); } },
+      h('div', { class: 'grow' }, h('div', { class: 'name' }, p.name), p.pinned && h('div', { class: 'soft' }, 'Pinned to Home')), h('span', { class: 'soft' }, count(p.items.length, 'title')))))),
+    form];
+}
+function playlistPage(p) {
+  const back = () => { openPlaylist = null; removing = false; query = ''; render(); };
+  const move = async (e, t, by) => { await change(e.target, 'playlist/move', { id: p.id, item: t.id, by });
+    const row = document.getElementById('t-' + t.id), b = row && row.querySelector(by < 0 ? '.up' : '.down'); if (b) (b.disabled ? row.querySelector('.icon:not(:disabled)') : b).focus(); };
+  const rename = h('form', { onsubmit: e => { e.preventDefault(); change(rename.querySelector('button'), 'playlist/rename', { id: p.id, ...values(rename) }, { done: 'Renamed' }); } },
+    field('Name', { name: 'name', value: p.name, required: true, autocapitalize: 'sentences' }), h('div', { class: 'actions' }, h('button', { class: 'btn' }, 'Rename')));
+  return [h('div', {}, h('button', { class: 'btn', onclick: back }, 'Back to playlists')),
+    h('h1', {}, p.name),
+    p.items.length ? h('ol', { class: 'list', id: 'order' }, p.items.map((t, i) => h('li', { id: 't-' + t.id }, h('div', { class: 'item' }, h('span', { class: 'num' }, i + 1), h('div', { class: 'grow' }, t.title),
+      h('button', { class: 'icon up', 'aria-label': `Move ${t.title} up`, disabled: i === 0, onclick: e => move(e, t, -1) }, '↑'),
+      h('button', { class: 'icon down', 'aria-label': `Move ${t.title} down`, disabled: i === p.items.length - 1, onclick: e => move(e, t, 1) }, '↓'),
+      h('button', { class: 'icon', 'aria-label': `Take ${t.title} out of the playlist`, onclick: e => change(e.target, 'playlist/take', { id: p.id, item: t.id }, { done: 'Taken out' }) }, '✕')))))
+      : h('p', {}, 'This playlist is empty. Search below to add titles.'),
+    searchBox(p),
+    h('div', { class: 'list' }, h('label', { class: 'setting', style: 'border:0' }, h('span', { class: 'grow' }, 'Pin to Home'), h('input', { type: 'checkbox', class: 'switch', checked: p.pinned,
+      onchange: e => change(null, 'playlist/pin', { id: p.id, value: e.target.checked ? 1 : 0 }, { done: e.target.checked ? 'Pinned to Home' : 'Unpinned' }) }))),
+    rename,
+    removing ? removeBox(p.name, 'The titles stay in your library. If playlists sync between your TVs, it is removed from the others too.', 'playlist/remove', p.id, 'Playlist removed')
+      : h('div', {}, h('button', { class: 'btn danger', onclick: () => { removing = true; render(); } }, 'Remove playlist'))];
+}
+let found = null, asked = 0, searchTimer;
+function searchBox(p) {
+  const hits = h('ul', { class: 'list' });
+  const draw = () => {
+    hits.hidden = !query.trim() || !found;
+    if (hits.hidden) return;
+    const has = new Set(p.items.map(t => t.id));
+    hits.replaceChildren(...found.items.map(t => h('li', {}, h('div', { class: 'item' }, h('div', { class: 'grow' }, t.title),
+      has.has(t.id) ? h('span', { class: 'soft' }, 'Added') : h('button', { class: 'btn', 'aria-label': `Add ${t.title}`,
+        onclick: async e => { await change(e.target, 'playlist/add', { id: p.id, item: t.id }, { done: 'Added' }); $('#find') && $('#find').focus({ preventScroll: true }); } }, 'Add')))),
+      ...(!found.items.length ? [h('li', {}, h('div', { class: 'item' }, 'Nothing in your library matches that.'))] : []),
+      ...(found.more ? [h('li', {}, h('div', { class: 'item soft' }, 'These are the first 50. Type more to narrow it down.'))] : []));
+  };
+  const search = async () => { const mine = ++asked; try { const r = await api('library', { query }); if (mine === asked) { found = r; draw(); } } catch (e) { if (!(e instanceof Gone)) toast(e.message); } };
+  draw();
+  return h('div', { style: 'display:grid;gap:12px' }, h('label', { class: 'field' }, 'Add from your library', h('input', { id: 'find', type: 'search', autocomplete: 'off', placeholder: 'Search films and episodes', value: query,
+    oninput: e => { query = e.target.value; clearTimeout(searchTimer); if (query.trim()) searchTimer = setTimeout(search, 250); else { asked++; found = null; draw(); } } })), hits);
+}
+
+/* Settings: each change is saved on its own, so nothing is redrawn while someone is using the list */
+function settingRow(group, s) {
+  const isSwitch = !s.options.length;
+  const save = async e => {
+    const value = isSwitch ? +e.target.checked : e.target.selectedIndex, input = e.target;
+    input.disabled = true;
+    try { use(await api('setting', { group, title: s.title, value })); s.value = value; toast('Saved'); }
+    catch (err) { if (isSwitch) input.checked = !!s.value; else input.selectedIndex = s.value; if (!(err instanceof Gone)) toast(err.message); }
+    finally { input.disabled = false; input.focus(); }
+  };
+  const select = !isSwitch && h('select', { onchange: save }, s.options.map(o => h('option', {}, o)));
+  if (select) select.selectedIndex = s.value;
+  return h('label', { class: 'setting' }, h('span', { class: 'grow' }, h('span', { style: 'display:block' }, s.title), s.help && h('span', { class: 'soft' }, s.help)),
+    select || h('input', { type: 'checkbox', class: 'switch', checked: !!s.value, onchange: save }));
+}
+function tmdbForm() {
+  const result = h('p', { class: 'result', role: 'status' }), save = h('button', { class: 'btn primary' }, 'Save key');
+  const end = h('p', { class: 'soft' });
+  const describe = () => end.textContent = state.tmdbKeyEnd ? `A key ending in ${state.tmdbKeyEnd} is saved. The full key is never shown here.` : 'No key yet. Get a free one from themoviedb.org.';
+  describe();
+  const f = h('form', { class: 'panel', style: 'padding-top:4px', onsubmit: async e => { e.preventDefault(); save.disabled = true;
+    try { use(await api('tmdb/save', values(f))); f.reset(); describe(); result.textContent = ''; toast('Key saved'); } catch (err) { if (!(err instanceof Gone)) { result.className = 'result bad'; result.textContent = err.message; } } finally { save.disabled = false; } } },
+    end, field('New key', { name: 'key', type: 'password', autocomplete: 'new-password', required: true, placeholder: 'v3 key or v4 read token' }), result,
+    h('div', { class: 'actions' }, save, h('button', { class: 'btn', type: 'button', onclick: e => check(e.target, 'tmdb/test', {}, result) }, 'Test saved key')));
+  return f;
+}
+function scanRow() {
+  const result = h('span', { class: 'result', role: 'status' });
+  return h('div', { class: 'setting' }, h('span', { class: 'grow' }, h('span', { style: 'display:block' }, 'Scan every marked folder and fetch details'), result),
+    h('button', { class: 'btn', onclick: e => check(e.target, 'scan', {}, result) }, 'Scan now'));
+}
+function settingsPage() {
+  return [h('div', {}, h('h1', {}, 'Settings'), h('p', { class: 'soft' }, 'Changes apply on the TV straight away')),
+    h('div', {}, state.settings.map(g => h('details', {}, h('summary', {}, h('h2', { class: 'grow' }, g.group)), g.rows.map(s => settingRow(g.group, s)),
+      g.group === 'Library' && scanRow(), g.group === 'Metadata (TMDB)' && tmdbForm()))),
+    h('p', { class: 'soft' }, 'Backup, restore, clearing artwork and TMDB account sign-in stay on the TV. Backups contain your share passwords, and this page isn’t encrypted.')];
+}
+
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
+$('#reconnect').addEventListener('click', () => askPin());
+$('#pinForm').addEventListener('submit', e => { e.preventDefault(); const given = $('#pin').value.trim();
+  if (!/^\d{6}$/.test(given)) { $('#pinError').textContent = 'The PIN has six digits.'; return; }
+  $('#pinError').textContent = ''; pin = given; sessionStorage.setItem('pin', pin); connect(); });
+addEventListener('hashchange', () => { takePin(); connect(); });
+takePin();
+if (pin) connect(); else show('gate');
+</script>
+</body>
+</html>

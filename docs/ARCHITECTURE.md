@@ -95,8 +95,10 @@ app/src/main/java/com/harbor/tv/
 │       └── HarborTheme.kt        # Dark TV palette, LocalHarborPalette, HDR-safe colors, typography
 ├── util/
 │   └── CoroutinesExt.kt          # suspendRunCatching helper rethrowing CancellationException
-└── webconfig/
-    └── WebConfigServer.kt        # Mutex-serialized Ktor CIO HTTP config server (ports 8080-8089)
+└── webconfig/                    # The page itself is app/src/main/assets/web_config.html
+    ├── WebConfigServer.kt        # Mutex-serialized Ktor CIO HTTP config server (ports 8080-8089), PIN gate
+    ├── WebConfigApi.kt           # What the page can do: sources, playlists, settings, TMDB key, scan
+    └── WebSettings.kt            # Settings shown on the page
 ```
 
 ---
@@ -224,9 +226,11 @@ Extension stripping is restricted to real media/subtitle extensions so dotted ti
 
 ## 7. On-Demand Web Config (`WebConfigServer`)
 
-- Opening **Settings → Web Config** launches **`WebConfigServer`** (Ktor `CIO`, first free port in **`8080..8089`**, mutex-serialized start/stop) bound to the TV's LAN IPv4 address with a `SecureRandom` 6-digit session PIN (`/?token=<pin>`), constant-time PIN check, failed-attempt rate limiting, and same-origin `POST` verification.
+- Opening **Settings → Web Config** launches **`WebConfigServer`** (Ktor `CIO`, first free port in **`8080..8089`**, mutex-serialized start/stop) with a `SecureRandom` 6-digit PIN for that session. The QR link carries the PIN after `#`, so browsers never send it in an address.
 - `QrCodeView` renders the URL as a scannable QR code via `com.google.zxing:core`.
-- Browser forms post updates directly to `SettingsRepository` and `HarborDatabase` for **TMDB API Key**, **SMB Share (with WoL MAC)**, **UPnP Server URL**, and **Playlist creation**.
+- `assets/web_config.html` is the whole page. It sends each change as JSON to `POST /api/...` with the PIN in an `X-Harbor-Pin` header. `webConfigModule` is the only way in: it refuses other origins, checks the PIN in constant time and blocks everybody for 30 seconds after five wrong ones.
+- `WebConfigApi` carries out the changes with the same repository and view-model functions the TV screens use, and answers with the new state. Saved passwords and the full TMDB key are never sent to the page.
+- `WebSettings.kt` lists the settings on the page. A new setting on the TV needs one line there to appear on the page too.
 - Leaving the Web Config pane triggers `DisposableEffect.onDispose { webConfigServer.stop() }`, keeping no background HTTP server running during normal TV usage.
 
 ---

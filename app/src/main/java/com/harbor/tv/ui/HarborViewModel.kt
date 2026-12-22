@@ -388,8 +388,8 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun deleteSource(sourceId: String) {
-        viewModelScope.launch {
+    fun deleteSource(sourceId: String): Job {
+        return viewModelScope.launch {
             app.beaconSync.whilePaused {
                 db.withTransaction {
                     val fps = db.mediaItemDao().getFingerprintsBySource(sourceId)

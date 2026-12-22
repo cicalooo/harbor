@@ -66,7 +66,7 @@ Stop a film in the living room and carry on in the bedroom. Harbor can share you
 
 ### Spares you from typing on a remote
 
-Open **Settings → Web Config** and scan the code with your phone to enter keys, network shares and playlists there. It's protected by a PIN and turns off when you leave the page.
+Open **Settings → Web Config** and scan the code with your phone to manage sources, playlists and settings there. It's protected by a PIN and turns off when you leave the page.
 
 ![Web Config settings with a QR code to scan](docs/screenshots/web-config.webp)
 

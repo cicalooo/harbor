@@ -216,6 +216,27 @@ interface MediaItemDao {
     )
     fun observe4kHdrItems(limit: Int = 100): Flow<List<MediaItemWithDetails>>
 
+    /** Films and episodes by film, show or episode name. */
+    @Transaction
+    @Query(
+        """
+        SELECT m.* FROM media_items m
+        INNER JOIN metadata md ON m.fingerprint = md.fingerprint
+        WHERE m.mediaType IN ('MOVIE', 'EPISODE')
+          AND (
+              md.title LIKE '%' || :likeQuery || '%' ESCAPE '\'
+              OR md.customTitle LIKE '%' || :likeQuery || '%' ESCAPE '\'
+              OR md.episodeTitle LIKE '%' || :likeQuery || '%' ESCAPE '\'
+              OR md.customEpisodeTitle LIKE '%' || :likeQuery || '%' ESCAPE '\'
+              OR m.parsedTitle LIKE '%' || :likeQuery || '%' ESCAPE '\'
+          )
+        ORDER BY COALESCE(NULLIF(md.customTitle, ''), NULLIF(md.title, ''), NULLIF(m.parsedTitle, ''), m.title),
+            m.seasonNumber, m.episodeNumber
+        LIMIT :limit
+        """
+    )
+    suspend fun searchLibrary(likeQuery: String, limit: Int): List<MediaItemWithDetails>
+
     @Transaction
     @Query("SELECT * FROM media_items WHERE fingerprint = :fingerprint LIMIT 1")
     fun observeByFingerprint(fingerprint: String): Flow<MediaItemWithDetails?>

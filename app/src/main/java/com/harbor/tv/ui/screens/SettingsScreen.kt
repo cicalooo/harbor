@@ -132,12 +132,12 @@ private fun <T> cyclePreset(presets: List<T>, current: T): T {
     return presets[(idx + 1).coerceAtLeast(0) % presets.size]
 }
 
-private val LANG_PRESETS = listOf("auto", "en", "ja", "ko", "es", "fr", "de", "und")
-private val FONT_SIZE_PRESETS = listOf(18f, 20f, 22f, 24f, 26f, 28f, 32f, 36f)
-private val OPACITY_PRESETS = listOf(0.50f, 0.65f, 0.75f, 0.85f, 1.00f)
-private val OFFSET_PRESETS = listOf(0.04f, 0.08f, 0.12f, 0.16f, 0.20f)
-private val SPOTLIGHT_SECONDS_PRESETS = listOf(0, 5, 8, 12, 20, 30)
-private val SPOTLIGHT_COUNT_PRESETS = listOf(3, 5, 8, 12)
+internal val LANG_PRESETS = listOf("auto", "en", "ja", "ko", "es", "fr", "de", "und")
+internal val FONT_SIZE_PRESETS = listOf(18f, 20f, 22f, 24f, 26f, 28f, 32f, 36f)
+internal val OPACITY_PRESETS = listOf(0.50f, 0.65f, 0.75f, 0.85f, 1.00f)
+internal val OFFSET_PRESETS = listOf(0.04f, 0.08f, 0.12f, 0.16f, 0.20f)
+internal val SPOTLIGHT_SECONDS_PRESETS = listOf(0, 5, 8, 12, 20, 30)
+internal val SPOTLIGHT_COUNT_PRESETS = listOf(3, 5, 8, 12)
 
 @Composable
 fun SettingsScreen(
@@ -827,7 +827,7 @@ fun SettingsScreen(
 
                     SettingsCategory.WEB_CONFIG -> {
                         item {
-                            WebConfigPane(firstFocusRequester = firstSettingFocusRequester)
+                            WebConfigPane(viewModel = viewModel, firstFocusRequester = firstSettingFocusRequester)
                         }
                     }
 
@@ -1220,7 +1220,7 @@ private fun SettingRow(
     }
 }
 
-private fun spotlightTimerLabel(seconds: Int) = if (seconds == 0) "Timer off" else "$seconds seconds"
+internal fun spotlightTimerLabel(seconds: Int) = if (seconds == 0) "Timer off" else "$seconds seconds"
 
 /** The first Settings screen: one tile per category, each showing its current state. */
 @Composable
@@ -1390,11 +1390,12 @@ private fun cycleNearestFloat(options: List<Float>, current: Float): Float {
 
 @Composable
 private fun WebConfigPane(
+    viewModel: HarborViewModel,
     firstFocusRequester: FocusRequester,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as HarborApplication
-    val server = remember { WebConfigServer(app) }
+    val server = remember { WebConfigServer(app, viewModel) }
     val state by server.state.collectAsState()
     var restartNonce by remember { mutableIntStateOf(0) }
 
@@ -1416,7 +1417,7 @@ private fun WebConfigPane(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
-            text = "Scan from your phone or open the URL below on the same Wi-Fi/LAN to enter TMDB keys, SMB/UPnP sources, or Playlists without typing on the TV remote.",
+            text = "Scan with your phone, or open the address below on the same network, to manage sources, playlists and settings there. Keep this page open while you do.",
             style = MaterialTheme.typography.bodyLarge,
             color = HarborColors.TextSecondary,
         )
@@ -1439,7 +1440,7 @@ private fun WebConfigPane(
                 )
                 if (state.url.isNotBlank()) {
                     Text(
-                        text = state.url.substringBefore("?"),
+                        text = state.url.substringBefore("#"),
                         style = MaterialTheme.typography.headlineSmall,
                         color = HarborColors.Cyan,
                     )
