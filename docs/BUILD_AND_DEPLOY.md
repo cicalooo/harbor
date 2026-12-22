@@ -43,6 +43,8 @@ Release output path: `app/build/outputs/apk/release/app-release.apk`.
 > ./gradlew testDebugUnitTest --no-daemon && ./gradlew assembleRelease --no-daemon
 > ```
 
+GitHub runs the same two steps on every push (`.github/workflows/tests.yml`), but stops before the signed APK: `harbor.keystore` isn't in the repo, and a release signed with another key couldn't update installed copies.
+
 ---
 
 ## 3. Deploying to Android TV / Google TV
@@ -73,6 +75,9 @@ adb -s "$TV_ADDR" shell am start -n com.harbor.tv/.MainActivity
 ```bash
 adb -s "$TV_ADDR" shell pidof com.harbor.tv
 adb -s "$TV_ADDR" logcat -d -s AndroidRuntime:E
+
+# The last crash, kept across restarts (also under Settings > About)
+adb -s "$TV_ADDR" shell cat /sdcard/Android/data/com.harbor.tv/files/last-crash.txt
 ```
 
 A healthy startup returns a non-empty PID and zero `AndroidRuntime` fatal exceptions.

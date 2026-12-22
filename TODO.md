@@ -22,9 +22,8 @@ Finished in 1.4.0.
 
 ## Pass 4: Speed and safety
 
-- **Cap Beacon's log (S).** It's cleared at each start but has no size limit while running.
-- **Automatic tests on GitHub (S).** Run the tests and the build on every push.
-- **Save crash details (S).** Store the last crash on the TV and show it in Settings.
+A size limit for Beacon's log, saved crash details, and automatic tests on GitHub are built and go out with the next releases.
+
 - **Quicker launch scan (M).** Every marked folder is rescanned on launch, at most every 30 minutes. Beacon could tell Harbor that nothing changed.
 - **Accurate HDR and codec labels (M).** Library badges are guessed from file names. Beacon already inspects each file, so it could report the real values.
 - **Password for Beacon (M).** An optional login for the dashboard and sync. Both apps need changes.
