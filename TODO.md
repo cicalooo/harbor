@@ -18,10 +18,7 @@ The rest shipped in 1.3.0.
 
 ## Pass 3: Finding things
 
-Search across the whole library by typing or voice, the cast, a TMDB language, and more sorting and filters are built and go out with the next release.
-
-- **Film collections (M).** Group films in the same series. Needs a database update.
-- **Your own smart lists (M).** Today there are three fixed ones.
+Finished in 1.4.0.
 
 ## Pass 4: Speed and safety
 
@@ -36,6 +33,6 @@ Search across the whole library by typing or voice, the cast, a TMDB language, a
 ## Not planned
 
 - **Maybe later:** separate profiles. They would touch the database, sync and Home.
-- **Ruled out:** subtitle downloads and Trakt. TMDB stays the only online service.
+- **Ruled out:** subtitle downloads and Trakt. TMDB stays the only online service. Film collections too, because they add more than they give.
 - **Still deferred:** preferring Dolby Vision over HDR10+ on AV1 files that contain both.
 - **No cleanup-only pass:** split `PlayerScreen.kt` and `HarborViewModel.kt` only where a pass already changes them.
