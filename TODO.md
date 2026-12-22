@@ -1,37 +1,12 @@
 # To do
 
-Ideas for future passes, in the order they're planned. Size: **S** is a few lines, **M** is one feature, **L** has several parts or is uncertain.
-
-## Pass 1: Finish 1.2.0
-
-The rest shipped in 1.2.1.
-
-- **Retake screenshots after a redesign (S).** `playlists` now that the badges are fixed, and `web-config`, ideally with the page on a phone. Hide the address, PIN and QR code again.
-- **Test sync with two TVs (M).** So far it has only run on one TV, and in an automated test with two simulated TVs. Check Beacon's server ID before the second TV joins. An Android TV emulator might stand in for it.
-
-## Pass 2: Everyday watching
-
-The rest shipped in 1.3.0.
-
-- **Remove from Continue Watching (S).** A show you gave up on stays in the row until 20 newer titles push it out. Add an entry to the hold menu.
-- **Pictures while seeking (L).** A second 4K decode during playback may stutter, so try it on the TV first.
-
-## Pass 3: Finding things
-
-Finished in 1.4.0.
-
-## Pass 4: Speed and safety
-
-A size limit for Beacon's log, saved crash details, and automatic tests on GitHub are built and go out with the next releases.
-
-- **Quicker launch scan (M).** Every marked folder is rescanned on launch, at most every 30 minutes. Beacon could tell Harbor that nothing changed.
-- **Accurate HDR and codec labels (M).** Library badges are guessed from file names. Beacon already inspects each file, so it could report the real values.
-- **Password for Beacon (M).** An optional login for the dashboard and sync. Both apps need changes.
-- **Encrypted share passwords (M).** On the TV and in backups.
+- **Test sync with two TVs.** So far it has only run on one TV, and in an automated test with two simulated TVs. Check Beacon's server ID before the second TV joins. An Android TV emulator might stand in for it.
 
 ## Not planned
 
 - **Maybe later:** separate profiles. They would touch the database, sync and Home.
-- **Ruled out:** subtitle downloads and Trakt. TMDB stays the only online service. Film collections too, because they add more than they give.
+- **Ruled out:** subtitle downloads and Trakt. TMDB stays the only online service. Film collections and custom smart lists too, because they add more than they give, and pictures while seeking, because a second 4K decode is too heavy.
+- **Not needed on a trusted network:** a login for Beacon, and encrypted share passwords. Harbor and Beacon are made for a home network you trust.
+- **Measured, not worth it:** a quicker launch scan (Beacon lists 75 videos in 0.05 seconds), and HDR and codec labels from Beacon (none of those 75 file names had a wrong 4K, HDR or codec label).
 - **Still deferred:** preferring Dolby Vision over HDR10+ on AV1 files that contain both.
 - **No cleanup-only pass:** split `PlayerScreen.kt` and `HarborViewModel.kt` only where a pass already changes them.
