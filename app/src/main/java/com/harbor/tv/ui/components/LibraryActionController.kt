@@ -55,6 +55,7 @@ data class MediaMenuContext(
     val queue: List<MediaItemWithDetails>,
     val customPlaylistId: String? = null,
     val smbSource: MediaSourceEntity? = null,
+    val inContinueWatching: Boolean = false,
     val onPlayOverride: ((Boolean) -> Unit)? = null,
 )
 
@@ -103,6 +104,7 @@ class LibraryActionState {
         queue: List<MediaItemWithDetails>,
         customPlaylistId: String? = null,
         smbSource: MediaSourceEntity? = null,
+        inContinueWatching: Boolean = false,
         onPlayOverride: ((Boolean) -> Unit)? = null,
     ) {
         mediaMenuContext = MediaMenuContext(
@@ -110,6 +112,7 @@ class LibraryActionState {
             queue = queue,
             customPlaylistId = customPlaylistId,
             smbSource = smbSource,
+            inContinueWatching = inContinueWatching,
             onPlayOverride = onPlayOverride,
         )
     }
@@ -193,6 +196,16 @@ fun LibraryActionHost(
                     onClick = { viewModel.toggleWatched(item) },
                 ),
             )
+            if (ctx.inContinueWatching) {
+                add(
+                    HoldMenuAction(
+                        id = "remove_from_continue_watching",
+                        label = "Remove from Continue Watching",
+                        icon = Icons.Default.PlaylistRemove,
+                        onClick = { viewModel.removeFromContinueWatching(item.item) },
+                    ),
+                )
+            }
             if (ctx.customPlaylistId != null) {
                 add(
                     HoldMenuAction(

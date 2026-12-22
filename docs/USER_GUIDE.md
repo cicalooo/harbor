@@ -23,7 +23,7 @@ Harbor uses a fixed `60.dp` icon-only left navigation rail (`Home`, `Search`, `M
 - **Short Press vs Long Press (Hold OK)**:
   - **OK (short press)** on a film opens `MediaDetailDialog` (Play / Resume, Start Over, Mark Watched, Playlist, Rate, Scrape, Close); on TV episodes, playlist entries, and files it starts playback directly.
   - **Long-Press OK (hold)** anywhere in **Movies**, **TV Shows**, **Episodes**, **Home**, **Playlists**, or **Files & Sources** opens a context-aware **Hold Action Menu**:
-    - **Movies / Episodes / Home / Playlists**: **Play / Resume**, **Details**, **Mark Watched / Unwatched**, **Add to Playlist** (or **Remove from Playlist**), **Rate on TMDB**, **Rescrape (Match Title...)**, **Rename** (locked on backend against future rescrapes), and **Remove from Library** (removes & excludes from future scans; recoverable in **Settings → Library → Excluded Library Items**).
+    - **Movies / Episodes / Home / Playlists**: **Play / Resume**, **Details**, **Mark Watched / Unwatched**, **Add to Playlist** (or **Remove from Playlist**), **Remove from Continue Watching** (in that row only), **Rate on TMDB**, **Rescrape (Match Title...)**, **Rename** (locked on backend against future rescrapes), and **Remove from Library** (removes & excludes from future scans; recoverable in **Settings → Library → Excluded Library Items**).
     - **TV Shows Grid**: **Open Show**, **Mark Show Watched / Unwatched**, **Rate Show on TMDB**, **Rescrape Show (Match Series...)**, **Rename Show** (locked), and **Remove Show from Library**.
     - **Custom Playlists Sidebar**: **Play All**, **Pin / Unpin Home**, **Rename Playlist**, and **Delete Playlist** (with confirmation dialog; header **Delete** also asks for confirmation and restores focus cleanly to the sidebar).
     - **Files & Sources (Folders, Files & Sources Sidebar)**:
@@ -116,7 +116,7 @@ While watching video (`PlayerScreen` / `PersistentPlayerLayer`), active playback
 - **Chapters**: For files with chapters, marks on the progress bar, the current chapter's name beside the time, and a list to jump from.
 - **Skip Intro**: When a chapter is named "Intro", "Opening" or similar and lasts up to three minutes, press **OK** while the prompt shows to jump past it. Files without named chapters don't get the prompt.
 - **Next-Up Prompt**: Offers the next episode near the end of an episode when **Next-Up Auto-Play** is enabled (receives D-pad focus cleanly for one-click skip or dismiss).
-- **What plays next**: A show carries on from one season into the next; specials are kept separate. A film leads on to another title only in a playlist. When nothing follows, the player closes. **Continue Watching** keeps one card per show: the episode in progress, or the next unwatched one.
+- **What plays next**: A show carries on from one season into the next; specials are kept separate. A film leads on to another title only in a playlist. When nothing follows, the player closes. **Continue Watching** keeps one card per show: the episode in progress, or the next unwatched one. To drop a film or a whole show from it, hold **OK** on its card and pick **Remove from Continue Watching**. Your place and watched marks stay, and playing it again brings it back.
 - **Voice and system controls**: Play, pause, stop, skip and seek commands from the TV's assistant or other system media controls reach Harbor while it's on screen.
 
 ---

@@ -74,4 +74,28 @@ class ContinueWatchingTest {
         played("s1", at = 10)
         assertEquals(emptyList<String>(), row())
     }
+
+    @Test
+    fun removedTitlesStayOutUntilPlayedAgain() {
+        fun remove(id: String, show: String = "") = conn.createStatement().use {
+            it.executeUpdate(REMOVE_FROM_CONTINUE_WATCHING_SQL.replace(":fingerprint", "'$id'").replace(":showKey", "'$show'"))
+        }
+        title("film"); title("other film")
+        for (n in 1..3) title("a$n", show = "A", season = 1, episode = n)
+        title("b1", show = "B", season = 1, episode = 1)
+        played("film", at = 50, watched = false)
+        played("other film", at = 40, watched = false)
+        played("a1", at = 20)
+        played("a2", at = 30, watched = false)
+        played("b1", at = 10, watched = false)
+        assertEquals(listOf("film", "other film", "a2", "b1"), row())
+
+        // A show goes as a whole, or the episode before would take the card's place
+        remove("a2", show = "A")
+        remove("film")
+        assertEquals(listOf("other film", "b1"), row())
+
+        conn.createStatement().use { it.executeUpdate("UPDATE playback_state SET lastPlayedEpoch = 60, watched = 1 WHERE fingerprint = 'a2'") }
+        assertEquals(listOf("a3", "other film", "b1"), row())
+    }
 }

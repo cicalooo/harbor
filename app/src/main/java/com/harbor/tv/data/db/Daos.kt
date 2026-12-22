@@ -58,7 +58,7 @@ internal const val CONTINUE_WATCHING_SQL = """
         FROM media_items m
         INNER JOIN metadata md ON m.fingerprint = md.fingerprint
         INNER JOIN playback_state p ON m.fingerprint = p.fingerprint
-        WHERE p.watched = 1 OR p.positionMs >= 15000
+        WHERE p.lastPlayedEpoch > 0 AND (p.watched = 1 OR p.positionMs >= 15000)
     ),
     latest AS (
         SELECT fingerprint, showKey, watched, place, MAX(lastPlayedEpoch) AS lastPlayedEpoch
@@ -85,6 +85,16 @@ internal const val CONTINUE_WATCHING_SQL = """
     INNER JOIN cards c ON m.fingerprint = c.fingerprint
     ORDER BY c.lastPlayedEpoch DESC
     LIMIT :limit
+"""
+
+/**
+ * Takes a film, or every episode of a show, out of Continue Watching by forgetting when it was last played. Playing it
+ * again brings it back; watched marks and positions stay.
+ */
+internal const val REMOVE_FROM_CONTINUE_WATCHING_SQL = """
+    UPDATE playback_state SET lastPlayedEpoch = 0
+    WHERE fingerprint = :fingerprint
+        OR (:showKey <> '' AND fingerprint IN (SELECT fingerprint FROM media_items WHERE mediaType = 'EPISODE' AND showKey = :showKey))
 """
 
 /** What Search looks through: films by title, episodes by their own name. */
@@ -118,7 +128,7 @@ interface MediaItemDao {
         SELECT m.* FROM media_items m
         INNER JOIN metadata md ON m.fingerprint = md.fingerprint
         INNER JOIN playback_state p ON m.fingerprint = p.fingerprint
-        WHERE p.watched = 0 AND p.positionMs >= 15000
+        WHERE p.watched = 0 AND p.positionMs >= 15000 AND p.lastPlayedEpoch > 0
         ORDER BY p.lastPlayedEpoch DESC
         LIMIT 1
         """
@@ -422,6 +432,9 @@ interface PlaybackStateDao {
 
     @Query("UPDATE playback_state SET watched = :watched, lastPlayedEpoch = :epoch WHERE fingerprint = :fingerprint")
     suspend fun updateWatched(fingerprint: String, watched: Boolean, epoch: Long)
+
+    @Query(REMOVE_FROM_CONTINUE_WATCHING_SQL)
+    suspend fun removeFromContinueWatching(fingerprint: String, showKey: String)
 
     @Query("SELECT * FROM playback_state")
     suspend fun getAll(): List<PlaybackStateEntity>

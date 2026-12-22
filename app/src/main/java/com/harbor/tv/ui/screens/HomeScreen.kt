@@ -198,7 +198,7 @@ fun HomeScreen(
                                 onPlay(viewModel.buildContextualPlaybackRequest(item, fallbackQueue = continueWatching, resume = true))
                             }
                         },
-                        onItemLongClick = { libraryActions.openMediaMenu(it, continueWatching) },
+                        onItemLongClick = { libraryActions.openMediaMenu(it, continueWatching, inContinueWatching = true) },
                         onItemFocused = { cardArt = it.effectiveBackdropUrl },
                     )
                 }

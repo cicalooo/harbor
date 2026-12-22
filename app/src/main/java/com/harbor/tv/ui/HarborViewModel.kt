@@ -984,6 +984,12 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun removeFromContinueWatching(item: MediaItemEntity) {
+        viewModelScope.launch {
+            db.playbackStateDao().removeFromContinueWatching(item.fingerprint, item.showKey)
+        }
+    }
+
     fun toggleWatched(item: MediaItemWithDetails) {
         viewModelScope.launch {
             val existing = db.playbackStateDao().getByFingerprint(item.item.fingerprint)
