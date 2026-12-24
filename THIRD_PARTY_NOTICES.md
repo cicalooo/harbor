@@ -9,7 +9,7 @@ software and assets it builds on or ships with.
 | Component | Version | License | Source |
 |---|---|---|---|
 | NextLib Media3 Extensions (`io.github.anilbeesetti:nextlib-media3ext`) | 1.11.1-0.19.0 | GPL-3.0 | https://github.com/anilbeesetti/nextlib |
-| AndroidX Media3 (`exoplayer`, `datasource-okhttp`, `ui`, `ui-compose`, `common`) | 1.11.1 | Apache-2.0 | https://github.com/androidx/media |
+| AndroidX Media3 (`exoplayer`, `exoplayer-hls`, `exoplayer-dash`, `exoplayer-smoothstreaming`, `exoplayer-rtsp`, `datasource-okhttp`, `ui`, `ui-compose`, `common`) | 1.11.1 | Apache-2.0 | https://github.com/androidx/media |
 | Jetpack Compose BOM + UI, Foundation, Material3, Material Icons Extended | BOM 2026.11.01 / icons 1.7.8 | Apache-2.0 | https://github.com/androidx/androidx |
 | Compose for TV (`tv-material`) | 1.1.0 | Apache-2.0 | https://github.com/androidx/androidx |
 | Activity Compose, Lifecycle, DataStore, DocumentFile | various (see `gradle/libs.versions.toml`) | Apache-2.0 | https://github.com/androidx/androidx |

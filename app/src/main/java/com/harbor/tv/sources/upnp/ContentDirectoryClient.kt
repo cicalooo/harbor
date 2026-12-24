@@ -111,17 +111,17 @@ class ContentDirectoryClient(
             numberReturned = allContainers.size + allItems.size,
         )
     }
+}
 
-    private fun escapeXml(input: String): String = buildString(input.length) {
-        for (ch in input) {
-            when (ch) {
-                '&' -> append("&amp;")
-                '<' -> append("&lt;")
-                '>' -> append("&gt;")
-                '"' -> append("&quot;")
-                '\'' -> append("&apos;")
-                else -> append(ch)
-            }
+internal fun escapeXml(input: String): String = buildString(input.length) {
+    for (ch in input) {
+        when (ch) {
+            '&' -> append("&amp;")
+            '<' -> append("&lt;")
+            '>' -> append("&gt;")
+            '"' -> append("&quot;")
+            '\'' -> append("&apos;")
+            else -> append(ch)
         }
     }
 }

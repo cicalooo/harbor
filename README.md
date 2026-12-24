@@ -44,6 +44,7 @@ Browse DLNA/UPnP servers such as [Beacon](https://github.com/cicalooo/beacon), S
 - **Subtitles:** built-in and separate subtitle files, with colour, size, position and timing you can change
 - **Series and chapters:** carries on from one episode and season to the next, jumps between chapters, and offers to skip an intro when the file marks one
 - **Keep browsing:** press Back and the film moves to a corner while you look around
+- **Casting:** send videos and m3u8 streams from phone apps that support DLNA, once you turn it on in Settings
 
 | Player | Subtitles |
 |---|---|

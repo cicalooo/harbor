@@ -23,6 +23,9 @@ app/src/main/java/com/harbor/tv/
 ├── HarborApplication.kt          # Application singletons & Coil ImageLoader (video_thumbs + HTTP)
 ├── CrashLog.kt                   # Saves the last crash for Settings > About
 ├── MainActivity.kt               # Single-activity TV entry point (Compose setContent)
+├── cast/                         # Service descriptions are in app/src/main/assets/dlna/
+│   ├── DlnaReceiver.kt           # Runs the receiver: HTTP server, SSDP search replies and announcements
+│   └── DlnaRenderer.kt           # DLNA actions, stream detection, events to phones; no Android UI, so it is unit tested
 ├── data/
 │   ├── backup/
 │   │   └── DatabaseBackupManager.kt   # Atomic VACUUM INTO export + validated rollback-safe restore (SAF & SMB)
@@ -237,11 +240,22 @@ Extension stripping is restricted to real media/subtitle extensions so dotted ti
 - `assets/web_config.html` is the whole page. It sends each change as JSON to `POST /api/...` with the PIN in an `X-Harbor-Pin` header. `webConfigModule` is the only way in: it refuses other origins, checks the PIN in constant time and blocks everybody for 30 seconds after five wrong ones.
 - `WebConfigApi` carries out the changes with the same repository and view-model functions the TV screens use, and answers with the new state. Saved passwords and the full TMDB key are never sent to the page.
 - `WebSettings.kt` lists the settings on the page. A new setting on the TV needs one line there to appear on the page too.
-- Leaving the Web Config pane triggers `DisposableEffect.onDispose { webConfigServer.stop() }`, keeping no background HTTP server running during normal TV usage.
+- Leaving the Web Config pane triggers `DisposableEffect.onDispose { webConfigServer.stop() }`, so the page can't be reached during normal TV usage.
 
 ---
 
-## 8. Known Limitations & Deferred Items
+## 8. Casting from a Phone (`DlnaReceiver`)
+
+- Harbor acts as a DLNA MediaRenderer while **Cast to Harbor (DLNA)** is on and the activity is `STARTED`. `HarborApp` runs `DlnaReceiver.run()` and gives it a `CastPlayer`, which drives the same player and `startPlayback` as the rest of the app.
+- The HTTP server takes the first free port in `49494..49499`, so its address normally stays the same between launches. SSDP listens on port 1900, announces every 15 minutes, says goodbye on leaving, and rejoins when the TV's address changes.
+- `DlnaRenderer.handle` runs the actions. The files in `assets/dlna/` must list exactly what it supports, and a test compares the two. RenderingControl has no volume actions on purpose.
+- **Stream type**: HLS, DASH and SmoothStreaming are recognised by the phone's label, then the link's extension, then the first 512 bytes. It goes to the player in `MediaItemEntity.container`.
+- **History**: cast items have a `cast:` fingerprint (`isCast`). `HarborPlayerController` saves no playback state for them, because `BeaconSync` sends every `playback_state` row.
+- **Input checks**: only `http`, `https` and `rtsp` links are accepted, commands need a `SOAPACTION` header (which a web page can't send across sites), and events go only to the address that subscribed.
+
+---
+
+## 9. Known Limitations & Deferred Items
 
 - **Screensaver / Idle Timeout**: `WAKE_LOCK`, `WAKE_MODE_NETWORK`, and `FLAG_KEEP_SCREEN_ON` are implemented and held during active playback, buffering, and Wake-on-LAN retry, while long-form TV screensaver timeout testing remains pinned for manual verification.
 - **AV1 4K Hybrid Dolby Vision Preference**: Hybrid AV1 4K HDR10/HDR10+ + Dolby Vision files play cleanly via HDR10/HDR10+ hardware AV1 decoding with accurate Nerd Stats FPS/HDR10+ telemetry; preferring Dolby Vision over HDR10/HDR10+ on AV1 hybrid streams on MT5896 hardware remains deferred.

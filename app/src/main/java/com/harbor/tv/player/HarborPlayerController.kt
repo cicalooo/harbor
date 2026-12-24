@@ -36,6 +36,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import androidx.media3.extractor.metadata.Chapter
 import com.harbor.tv.HarborApplication
+import com.harbor.tv.cast.isCast
 import com.harbor.tv.data.db.MediaItemWithDetails
 import com.harbor.tv.data.db.MediaKind
 import com.harbor.tv.data.db.PlaybackStateEntity
@@ -291,6 +292,12 @@ class HarborPlayerController(
         override fun onPlayerError(error: PlaybackException) {
             dvStallWatchdogJob?.cancel()
             dvStallWatchdogJob = null
+            // A live stream paused for too long: its old position is gone, so carry on from live
+            if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                player.seekToDefaultPosition()
+                player.prepare()
+                return
+            }
             val item = _state.value.currentItem?.item
             if (item != null &&
                 activeVideoIsDolbyVision &&
@@ -707,6 +714,7 @@ class HarborPlayerController(
         val mediaItem = MediaItem.Builder()
             .setMediaId(entry.item.fingerprint)
             .setUri(Uri.parse(entry.item.uri))
+            .setMimeType(entry.item.container.takeIf { entry.item.isCast && it.isNotEmpty() })
             .setSubtitleConfigurations(subtitleConfigs)
             .build()
 
@@ -731,7 +739,8 @@ class HarborPlayerController(
             ),
         )
 
-        player.setMediaItem(mediaItem, startPosMs)
+        // Position 0 of a live stream is its oldest moment; the default position is live
+        player.setMediaItem(mediaItem, if (entry.item.isCast && startPosMs == 0L) C.TIME_UNSET else startPosMs)
         player.prepare()
         player.playWhenReady = true
     }
@@ -1008,7 +1017,7 @@ class HarborPlayerController(
         val subDelay = snapshotState.subtitleDelayMs
         val audioDelay = snapshotState.audioDelayMs
 
-        persistScope.launch {
+        if (!item.item.isCast) persistScope.launch {
             val existing = app.database.playbackStateDao().getByFingerprint(item.item.fingerprint)
             app.database.playbackStateDao().upsert(
                 PlaybackStateEntity(
@@ -1039,6 +1048,7 @@ class HarborPlayerController(
     fun savePlaybackProgress(force: Boolean) {
         val snapshotState = _state.value
         val item = snapshotState.currentItem ?: return
+        if (item.item.isCast) return
         val pos = player.currentPosition.coerceAtLeast(0L)
         val dur = player.duration.coerceAtLeast(item.effectiveDurationMs)
         if (!force && pos <= 0L) return
@@ -1075,6 +1085,7 @@ class HarborPlayerController(
 
     private fun saveTrackSelection(audioTrackId: String?, subtitleTrackId: String?) {
         val item = _state.value.currentItem ?: return
+        if (item.item.isCast) return
         scope.launch {
             val existing = app.database.playbackStateDao().getByFingerprint(item.item.fingerprint)
                 ?: PlaybackStateEntity(fingerprint = item.item.fingerprint)

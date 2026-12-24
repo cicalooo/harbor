@@ -107,6 +107,17 @@ While watching video (`PlayerScreen` / `PersistentPlayerLayer`), active playback
 - Browse **Home**, **Movies**, **TV Shows**, **Playlists**, or **Files & Sources** while watching; dedicated remote media transport buttons (**Play**, **Pause**, **Play/Pause**, **Stop**) control the PiP stream from any screen.
 - Press **Back** on **Home** (or select the cyan **Now Playing** icon at the bottom of the left navigation rail above **Exit Harbor**) to expand back to fullscreen. Open the OSD and select **Stop** to terminate playback completely.
 
+### Casting from a Phone (DLNA)
+1. On the TV, turn on **Settings → Playback & HDR → Cast to Harbor (DLNA)**. It is off by default, and each TV has its own switch.
+2. Keep Harbor open. It leaves the phone's list when you go to another app or the TV goes to standby.
+3. In a phone app that supports DLNA, such as Web Video Cast or BubbleUPnP, pick **Harbor (your TV's name)** and play something.
+
+- **Plays**: MP4, MKV, WebM, MPEG-TS, MPEG-PS, AVI and FLV files, HLS (`.m3u8`) recorded or live, DASH (`.mpd`), SmoothStreaming, and RTSP cameras. FLV can't be seeked.
+- **Doesn't play**: WMV, RealMedia and copy-protected streams.
+- The phone can play, pause, seek and stop. Which buttons you see depends on the app. The phone's volume doesn't change the TV's.
+- A new cast replaces what is playing. Casts aren't added to your library, watch history or sync.
+- If a website's video won't start, look in the phone app for an option to send the video through the phone. Some sites only accept the app that opened the page.
+
 ### OSD Controls & Drawers
 - **Transport Bar**: Play/Pause, **Previous** / **Next** contextual queue skip (`Next Episode`, folder neighbors, or playlist items), Seekbar with speed-adjusted **"Ends at"** wall-clock time, and **Stop**.
 - **Audio**: Switch audio tracks (defaults to **Media Default**, selecting the container's default track unless overridden), toggle **HDMI eARC Passthrough** or **Night Mode (DRC)** (compresses loud peaks and lifts dialogue across mono through 7.1 tracks when local decoding is active), and adjust live **A/V Audio Delay** (ms) with a one-click reset to `0 ms`.
@@ -127,7 +138,7 @@ Settings opens as a grid of tiles, each showing its current state. **OK** opens 
 
 1. **Appearance**: Choose Color Theme (`Harbor Cyan`, `Cinema Amber`, `Emerald Slate`, `Crimson Noir`, `Amethyst Dusk`, `Pure OLED Mono`), **Ambient Effects** (blurred artwork behind pages, see-through rail, blur behind dialogs; blur needs Android 12 or newer), default view modes independently for **Movies**, **TV Episodes**, **Playlists** (`Poster Grid`, `Wide Grid`, `Detailed List`, `Compact Wall`), and **Files & Sources Default View** (`List`, `Details`, `Tiles`), plus **Show Ratings on Library Media** (`Off` / `TMDB Rating` / `My Rating` / `Both`).
 2. **Home & Menu**: Spotlight size (`Full Banner`, `Compact Banner`, `Hidden`), transition (`Crossfade`, `Slide`, `Rise`, `Cinematic Zoom`, `Instant`), timer (off, or 5 to 30 seconds), number of titles, and whether it keeps cycling while highlighted; Home card style (`Poster 2:3` / `Wide 16:9`), section toggles, and side-rail item visibility. On Home, press **Right** on **Details** for the next spotlight title.
-3. **Playback & HDR**: Default Aspect Ratio Mode (`Auto / Fit (16:9)` default), **HDMI eARC Passthrough**, **Night Mode (Late-Night DRC)**, **Auto Frame Rate (AFR)**, **HDR-Safe Dimmed OSD**, **Next-Up Auto-Play**, and **Preferred Audio Language** (`Media Default` first, or force a language code).
+3. **Playback & HDR**: Default Aspect Ratio Mode (`Auto / Fit (16:9)` default), **HDMI eARC Passthrough**, **Night Mode (Late-Night DRC)**, **Auto Frame Rate (AFR)**, **HDR-Safe Dimmed OSD**, **Next-Up Auto-Play**, **Cast to Harbor (DLNA)** (off by default), and **Preferred Audio Language** (`Media Default` first, or force a language code).
 4. **Subtitles**: **Color** (`SBS Yellow` default), **Font** (`SBS Broadcast (Sans)` default), **Edge Style** (`Black Outline (SBS)` default), **Font Size**, **Background Opacity**, **Vertical Offset**, **Override Embedded Styles**, and **Preferred Subtitle Language** (`Forced Only` default, or force a language / `und`).
 5. **Library**: Turn **Scan on Launch** on or off, review or remove marked library folders, run **Clean Unscraped Cache**, and restore or clear **Excluded Library Items**.
 6. **Metadata (TMDB)**: Set TMDB v3 API key / v4 Bearer token, test TMDB connectivity, and sign in to your **TMDB Account (QR Code)** to submit, update, and sync star ratings (`0.5`–`10.0`). Enable rating badges on Library cards under **Settings → Appearance → Show Ratings on Library Media** (`Off` / `TMDB Rating` / `My Rating` / `Both`).

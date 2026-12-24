@@ -88,6 +88,9 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.harbor.tv.HarborApplication
+import com.harbor.tv.cast.CastPlayer
+import com.harbor.tv.cast.DlnaReceiver
 import com.harbor.tv.data.db.MediaItemWithDetails
 import com.harbor.tv.player.HarborPlayerController
 import com.harbor.tv.player.ui.PersistentPlayerLayer
@@ -105,9 +108,12 @@ import com.harbor.tv.ui.screens.SourcesScreen
 import com.harbor.tv.ui.screens.TvShowsScreen
 import com.harbor.tv.ui.theme.HarborColors
 import com.harbor.tv.ui.theme.HarborTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class NavDest(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Default.Home),
@@ -270,6 +276,31 @@ fun HarborApp(viewModel: HarborViewModel = viewModel()) {
         val lifecycleOwner = LocalLifecycleOwner.current
         LaunchedEffect(lifecycleOwner) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.runWhileVisible() }
+        }
+
+        val castReceiver = remember {
+            DlnaReceiver(
+                context.applicationContext as HarborApplication,
+                object : CastPlayer {
+                    override suspend fun state() = withContext(Dispatchers.Main) { activeController?.state?.value }
+                    override suspend fun start(item: MediaItemWithDetails) = withContext(Dispatchers.Main) {
+                        startPlayback(PlaybackRequest(listOf(item), startIndex = 0, resume = false))
+                        // Until the player is up, the phone would hear that nothing is playing
+                        withTimeoutOrNull(3_000L) { while (activeController == null) delay(50L) }
+                        Unit
+                    }
+                    override suspend fun play() = withContext(Dispatchers.Main) { activeController?.player?.play() ?: Unit }
+                    override suspend fun pause() = withContext(Dispatchers.Main) { activeController?.player?.pause() ?: Unit }
+                    override suspend fun stop() = withContext(Dispatchers.Main) { if (activePlayback != null) stopPlayback() }
+                    override suspend fun seek(positionMs: Long) =
+                        withContext(Dispatchers.Main) { activeController?.seekTo(positionMs) ?: Unit }
+                },
+            )
+        }
+        LaunchedEffect(lifecycleOwner, settings.dlnaReceiverEnabled) {
+            if (settings.dlnaReceiverEnabled) {
+                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { castReceiver.run() }
+            }
         }
 
         val pipActive = activePlayback != null && playerMode == PlayerDisplayMode.PIP

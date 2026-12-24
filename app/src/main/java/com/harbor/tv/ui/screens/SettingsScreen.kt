@@ -79,6 +79,7 @@ import androidx.tv.material3.Text
 import com.harbor.tv.BuildConfig
 import com.harbor.tv.CrashLog
 import com.harbor.tv.HarborApplication
+import com.harbor.tv.cast.dlnaDeviceName
 import com.harbor.tv.data.backup.DatabaseBackupManager
 import com.harbor.tv.data.db.FileBrowserViewMode
 import com.harbor.tv.data.db.LibraryContentType
@@ -499,6 +500,15 @@ fun SettingsScreen(
                                 subtitle = "Show 10-second countdown prompt 25s before episode or playlist item finishes.",
                                 checked = settings.nextUpEnabled,
                                 onToggle = { viewModel.setNextUp(!settings.nextUpEnabled) },
+                            )
+                        }
+                        item {
+                            SettingToggleRow(
+                                title = "Cast to Harbor (DLNA)",
+                                subtitle = "Play videos and streams from phone apps such as Web Video Cast. Pick " +
+                                    "\"${dlnaDeviceName(LocalContext.current)}\" in the app. Harbor has to be open on this TV.",
+                                checked = settings.dlnaReceiverEnabled,
+                                onToggle = { viewModel.setDlnaReceiverEnabled(!settings.dlnaReceiverEnabled) },
                             )
                         }
                         item {

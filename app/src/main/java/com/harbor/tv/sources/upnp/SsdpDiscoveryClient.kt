@@ -33,8 +33,21 @@ class SsdpDiscoveryClient(
         .build()
     companion object {
         private const val TAG = "HarborSSDP"
-        private const val SSDP_ADDR = "239.255.255.250"
-        private const val SSDP_PORT = 1900
+        internal const val SSDP_ADDR = "239.255.255.250"
+        internal const val SSDP_PORT = 1900
+
+        internal fun parseSsdpHeaders(raw: String): Map<String, String> {
+            val map = mutableMapOf<String, String>()
+            for (line in raw.lines()) {
+                val idx = line.indexOf(':')
+                if (idx > 0) {
+                    val key = line.substring(0, idx).trim().lowercase()
+                    val value = line.substring(idx + 1).trim()
+                    map[key] = value
+                }
+            }
+            return map
+        }
 
         private fun buildSearchPayload(st: String): ByteArray = buildString {
             append("M-SEARCH * HTTP/1.1\r\n")
@@ -235,19 +248,6 @@ class SsdpDiscoveryClient(
         }.onFailure { err ->
             logDebug("GET $locationUrl failed: ${err.message}")
         }.getOrNull()
-    }
-
-    private fun parseSsdpHeaders(raw: String): Map<String, String> {
-        val map = mutableMapOf<String, String>()
-        for (line in raw.lines()) {
-            val idx = line.indexOf(':')
-            if (idx > 0) {
-                val key = line.substring(0, idx).trim().lowercase()
-                val value = line.substring(idx + 1).trim()
-                map[key] = value
-            }
-        }
-        return map
     }
 
     private fun activeMulticastInterfaces(): List<NetworkInterface> {

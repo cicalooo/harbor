@@ -1788,6 +1788,7 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun setAmbientEffects(on: Boolean) = viewModelScope.launch { app.settingsRepository.setAmbientEffects(on) }
     fun setScanOnLaunch(on: Boolean) = viewModelScope.launch { app.settingsRepository.setScanOnLaunch(on) }
+    fun setDlnaReceiverEnabled(on: Boolean) = viewModelScope.launch { app.settingsRepository.setDlnaReceiverEnabled(on) }
     fun setSyncSettings(on: Boolean) = viewModelScope.launch { app.settingsRepository.setSyncSettings(on) }
     fun setSyncHistory(on: Boolean) = viewModelScope.launch { app.settingsRepository.setSyncHistory(on) }
     fun setSyncPlaylists(on: Boolean) = viewModelScope.launch { app.settingsRepository.setSyncPlaylists(on) }

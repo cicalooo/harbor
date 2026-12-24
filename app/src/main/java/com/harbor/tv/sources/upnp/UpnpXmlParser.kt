@@ -71,6 +71,20 @@ object UpnpXmlParser {
         )
     }
 
+    /** The action another device asks for and its arguments, or null when [xml] isn't a SOAP request. */
+    fun parseSoapAction(xml: String): Pair<String, Map<String, String>>? {
+        val doc = runCatching { newDocumentBuilder().parse(InputSource(StringReader(xml.trim()))) }.getOrNull() ?: return null
+        val action = doc.getElementsByTagNameNS("*", "Body").item(0)?.childElements()?.firstOrNull() ?: return null
+        return action.localName to action.childElements().associate { it.localName to it.textContent.orEmpty().trim() }
+    }
+
+    fun parseDidlTitle(didlXml: String): String? =
+        runCatching { newDocumentBuilder().parse(InputSource(StringReader(didlXml.trim()))) }.getOrNull()
+            ?.let { firstTagText(it.documentElement, "title") }
+
+    private fun Node.childElements(): List<Element> =
+        (0 until childNodes.length).mapNotNull { childNodes.item(it) as? Element }
+
     fun parseSoapBrowseResponse(soapXml: String, baseUrl: String = ""): BrowseResult {
         val doc = newDocumentBuilder().parse(InputSource(StringReader(soapXml.trim())))
         val resultText = firstTagText(doc.documentElement, "Result").orEmpty()
@@ -162,6 +176,8 @@ object UpnpXmlParser {
             val url = resolveMediaUrl(baseUrl, rawUrl)
             val protocolInfo = res.getAttribute("protocolInfo").lowercase()
             val mime = extractMimeFromProtocolInfo(protocolInfo)
+            // m3u8 video often carries an audio label
+            val isVideo = mime.startsWith("video/") || ("mpegurl" in mime && upnpClass.startsWith("object.item.videoitem"))
 
             when {
                 isSubtitleResource(protocolInfo, url) -> {
@@ -177,12 +193,12 @@ object UpnpXmlParser {
                     if (imageThumbUrl.isBlank()) imageThumbUrl = url
                 }
 
-                mime.startsWith("audio/") -> {
+                mime.startsWith("audio/") && !isVideo -> {
                     // Never import audio tracks as videos
                 }
 
-                mime.startsWith("video/") || (videoUrl.isBlank() && !protocolInfo.contains("audio/")) -> {
-                    if (videoUrl.isBlank() || mime.startsWith("video/")) {
+                isVideo || (videoUrl.isBlank() && !protocolInfo.contains("audio/")) -> {
+                    if (videoUrl.isBlank() || isVideo) {
                         videoUrl = url
                         if (mime.isNotBlank()) videoMime = mime
                         res.getAttribute("size").toLongOrNull()?.let { sizeBytes = it }

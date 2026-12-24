@@ -172,6 +172,8 @@ data class AppSettings(
     val spotlightCycleWhileFocused: Boolean = true,
     val ambientEffectsEnabled: Boolean = true,
     val scanOnLaunch: Boolean = true,
+    /** Not synced: each TV decides for itself. */
+    val dlnaReceiverEnabled: Boolean = false,
     val syncEnabled: Boolean = false,
     val syncSettings: Boolean = true,
     val syncHistory: Boolean = true,
@@ -225,6 +227,7 @@ class SettingsRepository(private val context: Context) {
         val SPOTLIGHT_CYCLE_FOCUSED = booleanPreferencesKey("spotlight_cycle_focused")
         val AMBIENT_EFFECTS = booleanPreferencesKey("ambient_effects")
         val SCAN_ON_LAUNCH = booleanPreferencesKey("scan_on_launch")
+        val DLNA_RECEIVER_ENABLED = booleanPreferencesKey("dlna_receiver_enabled")
         val SYNC_ENABLED = booleanPreferencesKey("sync_enabled")
         val SYNC_SETTINGS = booleanPreferencesKey("sync_settings")
         val SYNC_HISTORY = booleanPreferencesKey("sync_history")
@@ -300,6 +303,7 @@ class SettingsRepository(private val context: Context) {
             spotlightCycleWhileFocused = prefs[Keys.SPOTLIGHT_CYCLE_FOCUSED] ?: true,
             ambientEffectsEnabled = prefs[Keys.AMBIENT_EFFECTS] ?: true,
             scanOnLaunch = prefs[Keys.SCAN_ON_LAUNCH] ?: true,
+            dlnaReceiverEnabled = prefs[Keys.DLNA_RECEIVER_ENABLED] ?: false,
             syncEnabled = prefs[Keys.SYNC_ENABLED] ?: false,
             syncSettings = prefs[Keys.SYNC_SETTINGS] ?: true,
             syncHistory = prefs[Keys.SYNC_HISTORY] ?: true,
@@ -393,6 +397,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setSpotlightCycleWhileFocused(on: Boolean) = update { it[Keys.SPOTLIGHT_CYCLE_FOCUSED] = on }
     suspend fun setAmbientEffects(on: Boolean) = update { it[Keys.AMBIENT_EFFECTS] = on }
     suspend fun setScanOnLaunch(on: Boolean) = update { it[Keys.SCAN_ON_LAUNCH] = on }
+    suspend fun setDlnaReceiverEnabled(on: Boolean) = update { it[Keys.DLNA_RECEIVER_ENABLED] = on }
     suspend fun setSyncEnabled(on: Boolean) = update { it[Keys.SYNC_ENABLED] = on }
     suspend fun setSyncSettings(on: Boolean) = update { it[Keys.SYNC_SETTINGS] = on }
     suspend fun setSyncHistory(on: Boolean) = update { it[Keys.SYNC_HISTORY] = on }

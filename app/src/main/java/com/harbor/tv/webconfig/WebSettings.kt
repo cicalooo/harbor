@@ -109,6 +109,7 @@ internal val WEB_SETTINGS: Map<String, List<WebSetting>> = linkedMapOf(
         switch("Match frame rate", { it.autoFrameRateEnabled }, { setAutoFrameRate(it) }),
         switch("Dim controls and subtitles in HDR", { it.hdrSafeOsdEnabled }, { setHdrSafeOsd(it) }),
         switch("Next-up card", { it.nextUpEnabled }, { setNextUp(it) }, "Counts down before the next title"),
+        switch("Cast to Harbor (DLNA)", { it.dlnaReceiverEnabled }, { setDlnaReceiverEnabled(it) }, "Lets phone apps play videos here while Harbor is open"),
         choice("Audio language", LANG_PRESETS, { languageLabel(it, "Media Default") }, { language(it.defaultAudioLanguage) }, { setDefaultAudioLanguage(it) }),
     ),
     "Subtitles" to listOf(
