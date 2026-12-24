@@ -172,6 +172,8 @@ class HarborPlayerController(
     private var nightModeEnabled: Boolean = false
     @Volatile
     private var forceDvBaseLayer: Boolean = false
+    @Volatile
+    private var preferHdr10: Boolean = false
 
     private val renderersFactory = HarborRenderersFactory(
         context = app,
@@ -181,7 +183,9 @@ class HarborPlayerController(
 
     private val bufferHealthTracker = BufferHealthTracker()
     private val hybridDataSourceFactory = HybridDataSourceFactory(app, bufferHealthTracker)
-    private val extractorsFactory = HarborExtractorsFactory { forceDvBaseLayer }
+    private val extractorsFactory = HarborExtractorsFactory { format ->
+        forceDvBaseLayer || (preferHdr10 && VideoFormatSanitizer.hasHdr10BaseLayer(format))
+    }
     private val trackSelector = DefaultTrackSelector(app)
 
     val player: ExoPlayer = ExoPlayer.Builder(app, renderersFactory)
@@ -668,6 +672,7 @@ class HarborPlayerController(
         val showRule = showScope?.let { app.database.trackRuleOverrideDao().getByKey(it) }
         val folderRule = folderScope?.let { app.database.trackRuleOverrideDao().getByKey(it) }
         val settings = app.settingsRepository.settingsFlow.first()
+        preferHdr10 = settings.preferHdr10
 
         val resolvedRule = TrackSelectionPolicy.resolveEffectiveRule(
             fileState = savedState,

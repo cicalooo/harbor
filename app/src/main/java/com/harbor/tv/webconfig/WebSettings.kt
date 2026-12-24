@@ -16,6 +16,7 @@ import com.harbor.tv.ui.HarborViewModel
 import com.harbor.tv.ui.screens.FONT_SIZE_PRESETS
 import com.harbor.tv.ui.screens.LANG_PRESETS
 import com.harbor.tv.ui.screens.TMDB_LANGUAGES
+import com.harbor.tv.ui.screens.hdrPreferenceLabel
 import com.harbor.tv.ui.screens.tmdbLanguageLabel
 import com.harbor.tv.ui.screens.OFFSET_PRESETS
 import com.harbor.tv.ui.screens.OPACITY_PRESETS
@@ -107,6 +108,7 @@ internal val WEB_SETTINGS: Map<String, List<WebSetting>> = linkedMapOf(
         switch("eARC passthrough", { it.earcPassthroughEnabled }, { setEarcPassthrough(it) }, "Sends the original audio to your receiver or soundbar"),
         switch("Night mode", { it.nightModeEnabled }, { setNightModeEnabled(it) }, "Softens loud peaks and lifts dialogue"),
         switch("Match frame rate", { it.autoFrameRateEnabled }, { setAutoFrameRate(it) }),
+        choice("Preferred HDR format", listOf(false, true), { hdrPreferenceLabel(it) }, { it.preferHdr10 }, { setPreferHdr10(it) }, "For files that hold both"),
         switch("Dim controls and subtitles in HDR", { it.hdrSafeOsdEnabled }, { setHdrSafeOsd(it) }),
         switch("Next-up card", { it.nextUpEnabled }, { setNextUp(it) }, "Counts down before the next title"),
         switch("Cast to Harbor (DLNA)", { it.dlnaReceiverEnabled }, { setDlnaReceiverEnabled(it) }, "Lets phone apps play videos here while Harbor is open"),

@@ -174,6 +174,8 @@ data class AppSettings(
     val scanOnLaunch: Boolean = true,
     /** Not synced: each TV decides for itself. */
     val dlnaReceiverEnabled: Boolean = false,
+    /** For videos that hold both; off means Dolby Vision. Not synced: it depends on the TV. */
+    val preferHdr10: Boolean = false,
     val syncEnabled: Boolean = false,
     val syncSettings: Boolean = true,
     val syncHistory: Boolean = true,
@@ -228,6 +230,7 @@ class SettingsRepository(private val context: Context) {
         val AMBIENT_EFFECTS = booleanPreferencesKey("ambient_effects")
         val SCAN_ON_LAUNCH = booleanPreferencesKey("scan_on_launch")
         val DLNA_RECEIVER_ENABLED = booleanPreferencesKey("dlna_receiver_enabled")
+        val PREFER_HDR10 = booleanPreferencesKey("prefer_hdr10")
         val SYNC_ENABLED = booleanPreferencesKey("sync_enabled")
         val SYNC_SETTINGS = booleanPreferencesKey("sync_settings")
         val SYNC_HISTORY = booleanPreferencesKey("sync_history")
@@ -304,6 +307,7 @@ class SettingsRepository(private val context: Context) {
             ambientEffectsEnabled = prefs[Keys.AMBIENT_EFFECTS] ?: true,
             scanOnLaunch = prefs[Keys.SCAN_ON_LAUNCH] ?: true,
             dlnaReceiverEnabled = prefs[Keys.DLNA_RECEIVER_ENABLED] ?: false,
+            preferHdr10 = prefs[Keys.PREFER_HDR10] ?: false,
             syncEnabled = prefs[Keys.SYNC_ENABLED] ?: false,
             syncSettings = prefs[Keys.SYNC_SETTINGS] ?: true,
             syncHistory = prefs[Keys.SYNC_HISTORY] ?: true,
@@ -398,6 +402,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAmbientEffects(on: Boolean) = update { it[Keys.AMBIENT_EFFECTS] = on }
     suspend fun setScanOnLaunch(on: Boolean) = update { it[Keys.SCAN_ON_LAUNCH] = on }
     suspend fun setDlnaReceiverEnabled(on: Boolean) = update { it[Keys.DLNA_RECEIVER_ENABLED] = on }
+    suspend fun setPreferHdr10(on: Boolean) = update { it[Keys.PREFER_HDR10] = on }
     suspend fun setSyncEnabled(on: Boolean) = update { it[Keys.SYNC_ENABLED] = on }
     suspend fun setSyncSettings(on: Boolean) = update { it[Keys.SYNC_SETTINGS] = on }
     suspend fun setSyncHistory(on: Boolean) = update { it[Keys.SYNC_HISTORY] = on }

@@ -1,5 +1,6 @@
 package com.harbor.tv.player
 
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -23,6 +24,14 @@ object VideoFormatSanitizer {
         if (csd0.size >= 5 && (csd0[4].toInt() and 0x80) != 0) return false
         return true
     }
+
+    /**
+     * True when a Dolby Vision track also holds an HDR10 or HDR10+ picture. Full-range PQ is how Media3 recognises
+     * AV1 that holds Dolby Vision only, so that doesn't count.
+     */
+    fun hasHdr10BaseLayer(format: Format): Boolean =
+        format.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 &&
+            format.colorInfo?.colorRange != C.COLOR_RANGE_FULL
 
     /**
      * Fixes mismatched Dolby Vision extractor metadata (for example Matroska AV1 streams with

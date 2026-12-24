@@ -165,4 +165,19 @@ class VideoFormatSanitizerTest {
             .build()
         assertSame(plainAv1, VideoFormatSanitizer.sanitize(plainAv1, forceDolbyVisionBaseLayer = true))
     }
+
+    @Test
+    fun hasHdr10BaseLayer_onlyForFilesThatHoldBoth() {
+        fun dv(color: ColorInfo?) =
+            Format.Builder().setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION).setColorInfo(color).build()
+
+        assertTrue(VideoFormatSanitizer.hasHdr10BaseLayer(dv(hdr10Color)))
+        // Dolby Vision over HLG or SDR, AV1 with Dolby Vision only (full range), and no colour details
+        val hlg = hdr10Color.buildUpon().setColorTransfer(C.COLOR_TRANSFER_HLG).build()
+        val sdr = hdr10Color.buildUpon().setColorTransfer(C.COLOR_TRANSFER_SDR).build()
+        val dvOnlyAv1 = hdr10Color.buildUpon().setColorRange(C.COLOR_RANGE_FULL).build()
+        for (color in listOf(hlg, sdr, dvOnlyAv1, null)) {
+            assertFalse(VideoFormatSanitizer.hasHdr10BaseLayer(dv(color)))
+        }
+    }
 }

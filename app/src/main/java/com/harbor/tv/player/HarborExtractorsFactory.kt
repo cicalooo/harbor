@@ -20,7 +20,7 @@ import androidx.media3.extractor.text.SubtitleParser
 
 @UnstableApi
 class HarborExtractorsFactory(
-    private val forceDolbyVisionBaseLayerProvider: () -> Boolean,
+    private val forceDolbyVisionBaseLayerProvider: (Format) -> Boolean,
 ) : ExtractorsFactory {
 
     private val delegate = DefaultExtractorsFactory()
@@ -68,7 +68,7 @@ class HarborExtractorsFactory(
 
     private class SanitizingExtractor(
         private val delegate: Extractor,
-        private val forceDolbyVisionBaseLayerProvider: () -> Boolean,
+        private val forceDolbyVisionBaseLayerProvider: (Format) -> Boolean,
     ) : Extractor {
 
         override fun sniff(input: ExtractorInput): Boolean = delegate.sniff(input)
@@ -108,7 +108,7 @@ class HarborExtractorsFactory(
 
     private class SanitizingTrackOutput(
         private val delegate: TrackOutput,
-        private val forceDolbyVisionBaseLayerProvider: () -> Boolean,
+        private val forceDolbyVisionBaseLayerProvider: (Format) -> Boolean,
     ) : TrackOutput {
 
         override fun durationUs(durationUs: Long) = delegate.durationUs(durationUs)
@@ -116,7 +116,7 @@ class HarborExtractorsFactory(
         override fun format(format: Format) {
             val sanitized = VideoFormatSanitizer.sanitize(
                 format = format,
-                forceDolbyVisionBaseLayer = forceDolbyVisionBaseLayerProvider(),
+                forceDolbyVisionBaseLayer = forceDolbyVisionBaseLayerProvider(format),
             )
             if (sanitized !== format) {
                 Log.i(

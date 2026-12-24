@@ -487,6 +487,14 @@ fun SettingsScreen(
                             )
                         }
                         item {
+                            SettingStepperRow(
+                                title = "Preferred HDR Format",
+                                subtitle = "For files that hold Dolby Vision and HDR10+ or HDR10. Other files play in the format they have.",
+                                valueText = hdrPreferenceLabel(settings.preferHdr10),
+                                onCycle = { viewModel.setPreferHdr10(!settings.preferHdr10) },
+                            )
+                        }
+                        item {
                             SettingToggleRow(
                                 title = "HDR-Safe Dimmed OSD & Subtitles",
                                 subtitle = "Cap OSD and subtitle brightness (~65% luminance) during HDR10+ & Dolby Vision playback.",
@@ -1281,6 +1289,8 @@ private fun SettingRow(
         }
     }
 }
+
+internal fun hdrPreferenceLabel(preferHdr10: Boolean) = if (preferHdr10) "HDR10+ / HDR10" else "Dolby Vision"
 
 internal fun spotlightTimerLabel(seconds: Int) = if (seconds == 0) "Timer off" else "$seconds seconds"
 
