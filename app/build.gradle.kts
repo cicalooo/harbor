@@ -45,7 +45,7 @@ android {
         create("audioTest") {
             initWith(getByName("release"))
             applicationIdSuffix = ".audiotest"
-            versionNameSuffix = "-audiotest"
+            versionNameSuffix = "-audiotest2"
         }
     }
 
