@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,9 +34,11 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -86,18 +87,25 @@ import com.harbor.tv.data.db.FileBrowserViewMode
 import com.harbor.tv.data.db.LibraryContentType
 import com.harbor.tv.data.db.SourceType
 import com.harbor.tv.data.db.ViewMode
-import com.harbor.tv.data.settings.AUDIO_OPTIONS
+import com.harbor.tv.data.settings.AudioOutputKind
 import com.harbor.tv.data.settings.HarborThemePreset
 import com.harbor.tv.data.settings.HomeHeroStyle
 import com.harbor.tv.data.settings.HomeRowCardStyle
 import com.harbor.tv.data.settings.RatingDisplayMode
+import com.harbor.tv.data.settings.SOUND_LEVEL_OPTIONS
+import com.harbor.tv.data.settings.SOUND_RANGE_OPTION
+import com.harbor.tv.data.settings.SPEAKER_LAYOUT_OPTION
 import com.harbor.tv.data.settings.SpotlightTransition
 import com.harbor.tv.data.settings.SubtitleColorPreset
 import com.harbor.tv.data.settings.SubtitleEdgePreset
 import com.harbor.tv.data.settings.SubtitleFontPreset
+import com.harbor.tv.data.settings.allowsPassthrough
 import com.harbor.tv.data.settings.audioProfile
+import com.harbor.tv.data.settings.soundLevelsSummary
 import com.harbor.tv.player.AspectZoomMode
-import com.harbor.tv.player.playing
+import com.harbor.tv.player.audioOutputHelp
+import com.harbor.tv.player.audioOutputText
+import com.harbor.tv.player.resolve
 import com.harbor.tv.ui.HarborViewModel
 import com.harbor.tv.ui.components.ConfirmActionDialog
 import com.harbor.tv.ui.components.HarborTextField
@@ -117,16 +125,21 @@ private enum class SettingsCategory(val label: String, val icon: ImageVector) {
     APPEARANCE("Appearance", Icons.Default.Palette),
     HOME_NAV("Home & Menu", Icons.Default.Home),
     PLAYBACK("Playback & HDR", Icons.Default.Tv),
+    SOUND("Sound", Icons.Default.Speaker),
+    SOUND_LEVELS("Sound Levels", Icons.Default.Tune),
     SUBTITLES("Subtitles", Icons.Default.Subtitles),
     LIBRARY("Library", Icons.Default.Folder),
     METADATA("Metadata (TMDB)", Icons.Default.Movie),
     SYNC("Sync Between TVs", Icons.Default.Sync),
     WEB_CONFIG("Web Config", Icons.Default.QrCode2),
     STORAGE("Storage & Backup", Icons.Default.Storage),
-    ABOUT("About Harbor", Icons.Default.Info),
+    ABOUT("About Harbor", Icons.Default.Info);
+
+    /** The page this one opens from and Back returns to; null for the pages with a tile. */
+    val parent: SettingsCategory? get() = if (this == SOUND_LEVELS) SOUND else null
 }
 
-private const val HUB_COLUMNS = 5
+private const val HUB_COLUMNS = 4
 
 /** What the panel beside the rows explains: the highlighted setting. */
 private data class SettingHelp(val title: String, val text: String)
@@ -162,7 +175,8 @@ fun SettingsScreen(
 
     val syncStatus by viewModel.syncStatus.collectAsState()
     val audioOutputs by viewModel.audioOutputs.collectAsState()
-    val audioOutput = audioOutputs.playing(settings.audioDeviceKey)
+    val audioOutput = audioOutputs.resolve(settings.audioOutput)
+    val audioProfile = settings.audioProfile(audioOutput.kind)
     LaunchedEffect(Unit) { viewModel.refreshAudioOutputs() }
 
     var openCategory by remember { mutableStateOf<SettingsCategory?>(null) }
@@ -182,8 +196,11 @@ fun SettingsScreen(
 
     val firstSettingFocusRequester = primaryFocusRequester
     var categoryChanged by remember { mutableStateOf(false) }
+    // Set while returning from a page like Sound Levels, so the highlight lands on the row that opened it
+    var backFrom by remember { mutableStateOf<SettingsCategory?>(null) }
     val showCategory: (SettingsCategory?) -> Unit = {
-        if (it != null) lastCategory = it
+        backFrom = openCategory?.takeIf { from -> it != null && from.parent == it }
+        if (it != null) lastCategory = it.parent ?: it
         openCategory = it
         categoryChanged = true
     }
@@ -202,7 +219,7 @@ fun SettingsScreen(
             confirmSmbRestoreTarget == null &&
             confirmUriRestoreTarget == null,
     ) {
-        showCategory(null)
+        showCategory(openCategory?.parent)
     }
 
     val exportDbLauncher = rememberLauncherForActivityResult(
@@ -228,7 +245,9 @@ fun SettingsScreen(
                 when (cat) {
                     SettingsCategory.APPEARANCE -> settings.themePreset.label
                     SettingsCategory.HOME_NAV -> "Spotlight: ${spotlightTimerLabel(settings.spotlightSeconds)}"
-                    SettingsCategory.PLAYBACK -> if (settings.earcPassthroughEnabled) "eARC passthrough on" else "Audio decoded on the TV"
+                    SettingsCategory.PLAYBACK -> if (settings.preferHdr10) "HDR10+ preferred" else "Dolby Vision preferred"
+                    SettingsCategory.SOUND -> audioOutputText(settings.audioOutput, audioOutput)
+                    SettingsCategory.SOUND_LEVELS -> ""
                     SettingsCategory.SUBTITLES -> "${settings.subtitleColor.label}, ${settings.subtitleFontSizeSp.toInt()} sp"
                     SettingsCategory.LIBRARY -> "${libraryFolders.size} marked folder(s)"
                     SettingsCategory.METADATA -> if (settings.tmdbApiKey.isBlank()) "No TMDB key yet" else "TMDB key set"
@@ -456,6 +475,7 @@ fun SettingsScreen(
                     }
 
                     SettingsCategory.PLAYBACK -> {
+                        item { SettingSectionHeader("PICTURE") }
                         item {
                             val currentAspect = AspectZoomMode.fromId(settings.defaultAspectModeId)
                             SettingStepperRow(
@@ -468,45 +488,6 @@ fun SettingsScreen(
                                     viewModel.setDefaultAspectMode(cyclePreset(AspectZoomMode.entries, currentAspect))
                                 },
                             )
-                        }
-                        item {
-                            SettingToggleRow(
-                                title = "eARC Bitstream Passthrough",
-                                subtitle = "Pass AC-3 / E-AC-3 / DTS / TrueHD to AVR or soundbar. Turn OFF to decode locally via FFmpeg.",
-                                checked = settings.earcPassthroughEnabled,
-                                onToggle = { viewModel.setEarcPassthrough(!settings.earcPassthroughEnabled) },
-                            )
-                        }
-                        item {
-                            SettingToggleRow(
-                                title = "Night Mode (Late-Night DRC)",
-                                subtitle = "Softens loud peaks and lifts quiet dialogue. Off leaves the sound untouched. Has no effect on sound passed through over eARC.",
-                                checked = settings.nightModeEnabled,
-                                onToggle = { viewModel.setNightModeEnabled(!settings.nightModeEnabled) },
-                            )
-                        }
-                        item {
-                            val chosen = audioOutputs.firstOrNull { it.key == settings.audioDeviceKey }
-                            SettingStepperRow(
-                                title = "Audio Device",
-                                subtitle = "Where Harbor plays sound. Automatic follows the TV's own setting. The rows below belong to " +
-                                    "the device shown here, and Harbor remembers them for each device.",
-                                valueText = chosen?.label ?: "Automatic (${audioOutput?.label ?: "unknown"})",
-                                onCycle = {
-                                    val keys = listOf("") + audioOutputs.map { it.key }
-                                    viewModel.setAudioDevice(cyclePreset(keys, chosen?.key.orEmpty()))
-                                },
-                            )
-                        }
-                        audioOutput?.let { output ->
-                            items(AUDIO_OPTIONS) { option ->
-                                SettingStepperRow(
-                                    title = option.title,
-                                    subtitle = "For ${output.label}. ${option.help}",
-                                    valueText = option.valueText(settings.audioProfile(output.key)),
-                                    onCycle = { viewModel.cycleAudioOption(output, option) },
-                                )
-                            }
                         }
                         item {
                             SettingToggleRow(
@@ -532,6 +513,7 @@ fun SettingsScreen(
                                 onToggle = { viewModel.setHdrSafeOsd(!settings.hdrSafeOsdEnabled) },
                             )
                         }
+                        item { SettingSectionHeader("PLAYBACK") }
                         item {
                             SettingToggleRow(
                                 title = "Next-Up Auto-Play Card",
@@ -546,7 +528,73 @@ fun SettingsScreen(
                                 subtitle = "Play videos and streams from phone apps such as Web Video Cast. Pick " +
                                     "\"${dlnaDeviceName(LocalContext.current)}\" in the app. Harbor has to be open on this TV.",
                                 checked = settings.dlnaReceiverEnabled,
+                                isLastRow = true,
                                 onToggle = { viewModel.setDlnaReceiverEnabled(!settings.dlnaReceiverEnabled) },
+                            )
+                        }
+                    }
+
+                    SettingsCategory.SOUND -> {
+                        item { SettingSectionHeader("OUTPUT") }
+                        item {
+                            SettingStepperRow(
+                                title = "Audio Output",
+                                subtitle = audioOutputHelp(settings.audioOutput, audioOutput) +
+                                    " Harbor keeps a speaker layout, sound levels and Dolby range for each output.",
+                                valueText = audioOutputText(settings.audioOutput, audioOutput),
+                                isFirstRow = true,
+                                modifier = if (backFrom == null) Modifier.focusRequester(firstSettingFocusRequester) else Modifier,
+                                onCycle = { viewModel.setAudioOutput(cyclePreset(AudioOutputKind.CHOICES, settings.audioOutput)) },
+                            )
+                        }
+                        if (settings.audioOutput.allowsPassthrough) {
+                            item {
+                                SettingToggleRow(
+                                    title = "Passthrough (eARC / ARC)",
+                                    subtitle = "Sends Dolby and DTS untouched to a soundbar or receiver, which then does the mixing. Off decodes them in " +
+                                        "Harbor. Only for the Automatic and eARC / ARC outputs.",
+                                    checked = settings.earcPassthroughEnabled,
+                                    onToggle = { viewModel.setEarcPassthrough(!settings.earcPassthroughEnabled) },
+                                )
+                            }
+                        }
+                        item { SettingSectionHeader("MIX FOR ${audioOutput.kind.label.uppercase()}") }
+                        item {
+                            SettingStepperRow(
+                                title = SPEAKER_LAYOUT_OPTION.title,
+                                subtitle = SPEAKER_LAYOUT_OPTION.help,
+                                valueText = SPEAKER_LAYOUT_OPTION.valueText(audioProfile),
+                                onCycle = { viewModel.cycleAudioOption(audioOutput.kind, SPEAKER_LAYOUT_OPTION) },
+                            )
+                        }
+                        item {
+                            SettingStepperRow(
+                                title = "Sound Levels",
+                                subtitle = "Opens a page with dialogue, surround and bass levels, a volume boost and speaker fill.",
+                                valueText = soundLevelsSummary(audioProfile),
+                                modifier = if (backFrom == SettingsCategory.SOUND_LEVELS) {
+                                    Modifier.focusRequester(firstSettingFocusRequester)
+                                } else {
+                                    Modifier
+                                },
+                                onCycle = { showCategory(SettingsCategory.SOUND_LEVELS) },
+                            )
+                        }
+                        item {
+                            SettingStepperRow(
+                                title = SOUND_RANGE_OPTION.title,
+                                subtitle = SOUND_RANGE_OPTION.help,
+                                valueText = SOUND_RANGE_OPTION.valueText(audioProfile),
+                                onCycle = { viewModel.cycleAudioOption(audioOutput.kind, SOUND_RANGE_OPTION) },
+                            )
+                        }
+                        item { SettingSectionHeader("EVERY OUTPUT") }
+                        item {
+                            SettingToggleRow(
+                                title = "Night Mode (Late-Night DRC)",
+                                subtitle = "Softens loud peaks and lifts quiet dialogue. Off leaves the sound untouched. Has no effect on sound passed through over eARC.",
+                                checked = settings.nightModeEnabled,
+                                onToggle = { viewModel.setNightModeEnabled(!settings.nightModeEnabled) },
                             )
                         }
                         item {
@@ -566,6 +614,20 @@ fun SettingsScreen(
                                     val next = cycleList(LANG_PRESETS, settings.defaultAudioLanguage.lowercase(Locale.US))
                                     viewModel.setDefaultAudioLanguage(next)
                                 },
+                            )
+                        }
+                    }
+
+                    SettingsCategory.SOUND_LEVELS -> {
+                        itemsIndexed(SOUND_LEVEL_OPTIONS) { index, option ->
+                            SettingStepperRow(
+                                title = option.title,
+                                subtitle = "For ${audioOutput.kind.label}. ${option.help}",
+                                valueText = option.valueText(audioProfile),
+                                isFirstRow = index == 0,
+                                isLastRow = index == SOUND_LEVEL_OPTIONS.lastIndex,
+                                modifier = if (index == 0) Modifier.focusRequester(firstSettingFocusRequester) else Modifier,
+                                onCycle = { viewModel.cycleAudioOption(audioOutput.kind, option) },
                             )
                         }
                     }
@@ -853,7 +915,7 @@ fun SettingsScreen(
                             item {
                                 SettingToggleRow(
                                     title = "Settings",
-                                    subtitle = "Theme, views, Home, side menu, subtitles and languages. eARC, night mode, audio devices, frame rate " +
+                                    subtitle = "Theme, views, Home, side menu, subtitles and languages. eARC, night mode, the audio output, frame rate " +
                                         "matching and ambient effects stay per TV because they depend on the TV and its speakers.",
                                     checked = settings.syncSettings,
                                     onToggle = { viewModel.setSyncSettings(!settings.syncSettings) },
@@ -1340,7 +1402,7 @@ private fun SettingsHub(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium, color = HarborColors.TextPrimary)
-        val rows = SettingsCategory.entries.chunked(HUB_COLUMNS)
+        val rows = SettingsCategory.entries.filter { it.parent == null }.chunked(HUB_COLUMNS)
         rows.forEachIndexed { rowIndex, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.weight(1f)) {
                 row.forEachIndexed { column, category ->
@@ -1436,7 +1498,7 @@ private fun SettingsPage(
                         Text(it.title, style = MaterialTheme.typography.titleLarge, color = HarborColors.TextPrimary)
                         Text(it.text, style = MaterialTheme.typography.bodyLarge, color = HarborColors.TextSecondary)
                     }
-                    Text("Back returns to all settings", style = MaterialTheme.typography.labelMedium, color = HarborColors.TextMuted)
+                    Text("Back returns to ${category.parent?.label ?: "all settings"}", style = MaterialTheme.typography.labelMedium, color = HarborColors.TextMuted)
                 }
             }
         }

@@ -31,6 +31,7 @@ import com.harbor.tv.data.db.escapeSqlLikeQuery
 import com.harbor.tv.data.db.sanitizeFts4Query
 import com.harbor.tv.data.settings.AppSettings
 import com.harbor.tv.data.settings.AudioOption
+import com.harbor.tv.data.settings.AudioOutputKind
 import com.harbor.tv.data.settings.HarborThemePreset
 import com.harbor.tv.data.settings.HomeHeroStyle
 import com.harbor.tv.data.settings.HomeRowCardStyle
@@ -1163,11 +1164,10 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
 
     fun refreshAudioOutputs() = app.audioOutputs.refresh()
 
-    /** A blank [key] follows the TV. */
-    fun setAudioDevice(key: String) = viewModelScope.launch { app.settingsRepository.setAudioDevice(key) }
+    fun setAudioOutput(output: AudioOutputKind) = viewModelScope.launch { app.settingsRepository.setAudioOutput(output) }
 
-    fun cycleAudioOption(output: AudioOutput, option: AudioOption<*>) = viewModelScope.launch {
-        app.settingsRepository.updateAudioProfile(output.key, option::next)
+    fun cycleAudioOption(output: AudioOutputKind, option: AudioOption<*>) = viewModelScope.launch {
+        app.settingsRepository.updateAudioProfile(output, option::next)
     }
 
     fun setThemePreset(preset: HarborThemePreset) = viewModelScope.launch {

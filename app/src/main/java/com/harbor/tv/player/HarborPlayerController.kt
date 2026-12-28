@@ -45,6 +45,7 @@ import com.harbor.tv.data.db.TrackRuleOverrideEntity
 import com.harbor.tv.data.settings.AppSettings
 import com.harbor.tv.data.settings.AudioOption
 import com.harbor.tv.data.settings.AudioOutputProfile
+import com.harbor.tv.data.settings.allowsPassthrough
 import com.harbor.tv.data.settings.audioProfile
 import com.harbor.tv.sources.WakeOnLanClient
 import com.harbor.tv.sources.smb.SmbDataSource
@@ -125,6 +126,8 @@ data class PlayerUiState(
     val audioDelayMs: Long = 0L,
     val subtitleDelayMs: Long = 0L,
     val earcPassthrough: Boolean = false,
+    /** False while an output is chosen that Harbor always decodes for. */
+    val passthroughAllowed: Boolean = true,
     val aspectMode: AspectZoomMode = AspectZoomMode.FIT,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
@@ -928,7 +931,7 @@ class HarborPlayerController(
 
     fun cycleAudioOption(option: AudioOption<*>) {
         val output = _state.value.audioOutput ?: return
-        scope.launch { app.settingsRepository.updateAudioProfile(output.key, option::next) }
+        scope.launch { app.settingsRepository.updateAudioProfile(output.kind, option::next) }
     }
 
     fun toggleUltrawideSubtitleShift() {
@@ -1239,21 +1242,23 @@ class HarborPlayerController(
     /** Brings the player in line with the audio settings. Only what the decoder or the output depends on restarts the sound. */
     private fun applyAudioSettings(settings: AppSettings, devices: List<AudioOutput>) {
         if (released) return
-        val output = devices.playing(settings.audioDeviceKey)
-        val profile = settings.audioProfile(output?.key)
-        val decoderChanged = earcEnabled != settings.earcPassthroughEnabled || fullRangeAudio != profile.fullRange
-        earcEnabled = settings.earcPassthroughEnabled
+        val output = devices.resolve(settings.audioOutput)
+        val profile = settings.audioProfile(output.kind)
+        val passthrough = settings.earcPassthroughEnabled && settings.audioOutput.allowsPassthrough
+        val decoderChanged = earcEnabled != passthrough || fullRangeAudio != profile.fullRange
+        earcEnabled = passthrough
         fullRangeAudio = profile.fullRange
-        val channelsChanged = audioMixProcessor.update(MixSettings(profile, output?.maxChannels, settings.nightModeEnabled))
+        val channelsChanged = audioMixProcessor.update(MixSettings(profile, output.maxChannels, settings.nightModeEnabled))
 
         // Null leaves the choice to the TV
-        val chosen = output?.takeIf { it.key == settings.audioDeviceKey }
-        if (chosen?.device?.id != preferredDeviceId) {
-            preferredDeviceId = chosen?.device?.id
-            player.setPreferredAudioDevice(chosen?.device)
+        val device = output.device.takeIf { output.kind == settings.audioOutput }
+        if (device?.id != preferredDeviceId) {
+            preferredDeviceId = device?.id
+            player.setPreferredAudioDevice(device)
         }
         _state.value = _state.value.copy(
             earcPassthrough = earcEnabled,
+            passthroughAllowed = settings.audioOutput.allowsPassthrough,
             nightModeEnabled = settings.nightModeEnabled,
             audioOutput = output,
             audioProfile = profile,
