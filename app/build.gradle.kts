@@ -54,6 +54,10 @@ android {
     }
 
     packaging {
+        // JNA brings libraries for processors Android TVs don't have
+        jniLibs {
+            excludes += listOf("lib/armeabi/**", "lib/mips/**", "lib/mips64/**")
+        }
         resources {
             excludes += listOf(
                 "META-INF/DEPENDENCIES",
@@ -120,6 +124,8 @@ dependencies {
     implementation(libs.androidx.media3.ui.compose)
     implementation(libs.androidx.media3.common)
     implementation(libs.nextlib.media3ext)
+    // Reaches one option of NextLib's FFmpeg, see DolbyRangeControl
+    implementation(variantOf(libs.jna) { artifactType("aar") })
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

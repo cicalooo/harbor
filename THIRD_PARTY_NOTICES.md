@@ -19,6 +19,7 @@ software and assets it builds on or ships with.
 | OkHttp | 5.5.1 | Apache-2.0 | https://github.com/square/okhttp |
 | Ktor (server-core, server-cio) | 3.6.1 | Apache-2.0 | https://github.com/ktorio/ktor |
 | SMBJ | 0.15.0 | Apache-2.0 | https://github.com/hierynomus/smbj |
+| JNA (`net.java.dev.jna:jna`) | 5.19.1 | Apache-2.0 or LGPL-2.1+ | https://github.com/java-native-access/jna |
 | Coil 3 (`coil-compose`, `coil-network-okhttp`) | 3.6.3 | Apache-2.0 | https://github.com/coil-kt/coil |
 | ZXing Core (QR rendering) | 3.5.3 | Apache-2.0 | https://github.com/zxing/zxing |
 

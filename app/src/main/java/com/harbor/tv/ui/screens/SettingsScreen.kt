@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -85,6 +86,7 @@ import com.harbor.tv.data.db.FileBrowserViewMode
 import com.harbor.tv.data.db.LibraryContentType
 import com.harbor.tv.data.db.SourceType
 import com.harbor.tv.data.db.ViewMode
+import com.harbor.tv.data.settings.AUDIO_OPTIONS
 import com.harbor.tv.data.settings.HarborThemePreset
 import com.harbor.tv.data.settings.HomeHeroStyle
 import com.harbor.tv.data.settings.HomeRowCardStyle
@@ -93,7 +95,9 @@ import com.harbor.tv.data.settings.SpotlightTransition
 import com.harbor.tv.data.settings.SubtitleColorPreset
 import com.harbor.tv.data.settings.SubtitleEdgePreset
 import com.harbor.tv.data.settings.SubtitleFontPreset
+import com.harbor.tv.data.settings.audioProfile
 import com.harbor.tv.player.AspectZoomMode
+import com.harbor.tv.player.playing
 import com.harbor.tv.ui.HarborViewModel
 import com.harbor.tv.ui.components.ConfirmActionDialog
 import com.harbor.tv.ui.components.HarborTextField
@@ -157,6 +161,9 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
 
     val syncStatus by viewModel.syncStatus.collectAsState()
+    val audioOutputs by viewModel.audioOutputs.collectAsState()
+    val audioOutput = audioOutputs.playing(settings.audioDeviceKey)
+    LaunchedEffect(Unit) { viewModel.refreshAudioOutputs() }
 
     var openCategory by remember { mutableStateOf<SettingsCategory?>(null) }
     var lastCategory by remember { mutableStateOf(SettingsCategory.APPEARANCE) }
@@ -473,10 +480,33 @@ fun SettingsScreen(
                         item {
                             SettingToggleRow(
                                 title = "Night Mode (Late-Night DRC)",
-                                subtitle = "Compress loud peaks and boost dialogue during Local PCM playback.",
+                                subtitle = "Softens loud peaks and lifts quiet dialogue. Off leaves the sound untouched. Has no effect on sound passed through over eARC.",
                                 checked = settings.nightModeEnabled,
                                 onToggle = { viewModel.setNightModeEnabled(!settings.nightModeEnabled) },
                             )
+                        }
+                        item {
+                            val chosen = audioOutputs.firstOrNull { it.key == settings.audioDeviceKey }
+                            SettingStepperRow(
+                                title = "Audio Device",
+                                subtitle = "Where Harbor plays sound. Automatic follows the TV's own setting. The rows below belong to " +
+                                    "the device shown here, and Harbor remembers them for each device.",
+                                valueText = chosen?.label ?: "Automatic (${audioOutput?.label ?: "unknown"})",
+                                onCycle = {
+                                    val keys = listOf("") + audioOutputs.map { it.key }
+                                    viewModel.setAudioDevice(cyclePreset(keys, chosen?.key.orEmpty()))
+                                },
+                            )
+                        }
+                        audioOutput?.let { output ->
+                            items(AUDIO_OPTIONS) { option ->
+                                SettingStepperRow(
+                                    title = option.title,
+                                    subtitle = "For ${output.label}. ${option.help}",
+                                    valueText = option.valueText(settings.audioProfile(output.key)),
+                                    onCycle = { viewModel.cycleAudioOption(output, option) },
+                                )
+                            }
                         }
                         item {
                             SettingToggleRow(
@@ -823,7 +853,7 @@ fun SettingsScreen(
                             item {
                                 SettingToggleRow(
                                     title = "Settings",
-                                    subtitle = "Theme, views, Home, side menu, subtitles and languages. eARC, night mode, frame rate " +
+                                    subtitle = "Theme, views, Home, side menu, subtitles and languages. eARC, night mode, audio devices, frame rate " +
                                         "matching and ambient effects stay per TV because they depend on the TV and its speakers.",
                                     checked = settings.syncSettings,
                                     onToggle = { viewModel.setSyncSettings(!settings.syncSettings) },

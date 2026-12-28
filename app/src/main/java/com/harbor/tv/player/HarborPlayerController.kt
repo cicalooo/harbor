@@ -43,6 +43,9 @@ import com.harbor.tv.data.db.PlaybackStateEntity
 import com.harbor.tv.data.db.SourceType
 import com.harbor.tv.data.db.TrackRuleOverrideEntity
 import com.harbor.tv.data.settings.AppSettings
+import com.harbor.tv.data.settings.AudioOption
+import com.harbor.tv.data.settings.AudioOutputProfile
+import com.harbor.tv.data.settings.audioProfile
 import com.harbor.tv.sources.WakeOnLanClient
 import com.harbor.tv.sources.smb.SmbDataSource
 import com.harbor.tv.sources.upnp.SubtitleResource
@@ -54,6 +57,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -97,6 +101,9 @@ data class CodecNerdStats(
     val audioCodec: String = "",
     val audioChannels: Int = 0,
     val audioSampleRateHz: Int = 0,
+    val audioOutputChannels: Int = 0,
+    /** Whether Harbor turned off a Dolby track's own compression; null when no Dolby track was decoded here. */
+    val dolbyFullRange: Boolean? = null,
     val bufferedSeconds: Long = 0L,
     val currentMbps: Float = 0f,
     val peakMbps: Float = 0f,
@@ -131,7 +138,8 @@ data class PlayerUiState(
     val isHdrContent: Boolean = false,
     val ultrawideSubtitleShift: Boolean = false,
     val nightModeEnabled: Boolean = false,
-    val nightModeEngine: String = "",
+    val audioOutput: AudioOutput? = null,
+    val audioProfile: AudioOutputProfile = AudioOutputProfile(),
     val activeTrackRuleScope: String? = null,
     val isPlaylist: Boolean = false,
     val chapters: List<ChapterMark> = emptyList(),
@@ -160,16 +168,16 @@ class HarborPlayerController(
     private val rootViewProvider: () -> View?,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val audioMixProcessor = AudioMixProcessor()
     private val audioDelayProcessor = AudioDelayProcessor()
     private val afrController = AutoFrameRateController()
     private val additiveSeeker = AdditiveSeekController()
-    private val nightModeEffect = NightModeAudioEffect()
     private val frameRateEstimator = CodecStatsResolver.FrameRateEstimator()
 
     @Volatile
     private var earcEnabled: Boolean = false
     @Volatile
-    private var nightModeEnabled: Boolean = false
+    private var fullRangeAudio: Boolean = true
     @Volatile
     private var forceDvBaseLayer: Boolean = false
     @Volatile
@@ -178,6 +186,8 @@ class HarborPlayerController(
     private val renderersFactory = HarborRenderersFactory(
         context = app,
         earcPassthroughProvider = { earcEnabled },
+        fullRangeProvider = { fullRangeAudio },
+        audioMixProcessor = audioMixProcessor,
         audioDelayProcessor = audioDelayProcessor,
     )
 
@@ -213,6 +223,7 @@ class HarborPlayerController(
     private var positionLoopJob: Job? = null
     private var seekCommitJob: Job? = null
     private var wolJob: Job? = null
+    private var audioSettingsJob: Job? = null
     private var wolAttemptedForFp: String? = null
     private var dvStallWatchdogJob: Job? = null
     private var dvFallbackAttemptedForFp: String? = null
@@ -221,13 +232,13 @@ class HarborPlayerController(
     private var activeResumeFlag: Boolean = true
     private var lastVideoFormat: Format? = null
     private var lastVideoDecoderName: String = ""
-    private var lastAudioChannels: Int = 2
     private var containerFps: Float = 0f
     private var afrAppliedForCurrentItem: Boolean = false
     private var afrAppliedWithValidSurface: Boolean = false
     private var lastAppliedAfrFps: Float = 0f
     private var nextUpDismissedForIndex: Int = -1
     private var lastSavedEpochMs: Long = 0L
+    private var preferredDeviceId: Int? = null
     private var restoredTracksForFp: String? = null
     @Volatile
     private var released: Boolean = false
@@ -242,10 +253,6 @@ class HarborPlayerController(
             if (!isPlaying && player.playbackState != Player.STATE_ENDED) {
                 savePlaybackProgress(force = true)
             }
-        }
-
-        override fun onAudioSessionIdChanged(audioSessionId: Int) {
-            applyNightModeEffect(audioSessionId)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -464,7 +471,6 @@ class HarborPlayerController(
             format: Format,
             decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
-            lastAudioChannels = format.channelCount.takeIf { it > 0 } ?: 2
             _state.value = _state.value.copy(
                 nerdStats = _state.value.nerdStats.copy(
                     audioCodec = format.sampleMimeType.orEmpty().substringAfter('/'),
@@ -472,7 +478,6 @@ class HarborPlayerController(
                     audioSampleRateHz = format.sampleRate,
                 ),
             )
-            applyNightModeEffect()
         }
 
         // Asking the audio sink instead would crash: it may only be used on the playback thread
@@ -484,8 +489,13 @@ class HarborPlayerController(
             _state.value = _state.value.copy(
                 nerdStats = stats.copy(
                     audioDecoderName = CodecStatsResolver.audioDecoderLabel(audioTrackConfig.encoding, stats.audioDecoderName),
+                    audioOutputChannels = Integer.bitCount(audioTrackConfig.channelConfig),
+                    dolbyFullRange = DolbyRangeControl.lastResult.takeIf {
+                        fullRangeAudio && "ac3" in stats.audioCodec && stats.audioDecoderName.startsWith("ffmpeg")
+                    },
                 ),
             )
+            app.audioOutputs.refresh()
         }
 
         override fun onDroppedVideoFrames(
@@ -525,6 +535,11 @@ class HarborPlayerController(
         player.addListener(playerListener)
         player.addAnalyticsListener(analyticsListener)
         player.setVideoFrameMetadataListener(frameMetadataListener)
+        // Settings and the phone page stay reachable while a video plays, and devices come and go
+        audioSettingsJob = scope.launch {
+            combine(app.settingsRepository.settingsFlow, app.audioOutputs.devices, ::Pair)
+                .collect { (settings, devices) -> applyAudioSettings(settings, devices) }
+        }
     }
 
     private fun applyDefaultTrackSelectionParameters(settings: AppSettings) {
@@ -550,15 +565,12 @@ class HarborPlayerController(
         )
         scope.launch {
             val settings = app.settingsRepository.settingsFlow.first()
-            earcEnabled = settings.earcPassthroughEnabled
-            nightModeEnabled = settings.nightModeEnabled
+            app.audioOutputs.refresh()
+            applyAudioSettings(settings, app.audioOutputs.devices.value)
             _state.value = _state.value.copy(
-                earcPassthrough = earcEnabled,
-                nightModeEnabled = nightModeEnabled,
                 ultrawideSubtitleShift = settings.ultrawideSubtitleShiftEnabled,
                 aspectMode = AspectZoomMode.fromId(settings.defaultAspectModeId),
             )
-            applyNightModeEffect()
             loadIndex(clamped, resume = resume)
             startPositionLoop()
         }
@@ -660,7 +672,6 @@ class HarborPlayerController(
         frameRateEstimator.reset()
         lastVideoFormat = null
         lastVideoDecoderName = ""
-        lastAudioChannels = 2
         containerFps = 0f
         afrAppliedForCurrentItem = false
         afrAppliedWithValidSurface = false
@@ -906,29 +917,18 @@ class HarborPlayerController(
         saveScopeTrackRule(subtitleOffsetMs = 0L)
     }
 
+    // These only store the setting; applyAudioSettings picks it up, as it does a change made in Settings
     fun toggleEarcPassthrough() {
-        val newVal = !earcEnabled
-        earcEnabled = newVal
-        _state.value = _state.value.copy(earcPassthrough = newVal)
-        applyNightModeEffect()
-        scope.launch {
-            app.settingsRepository.setEarcPassthrough(newVal)
-            // Re-prepare current item at current position so AudioSink capabilities re-bind
-            val pos = player.currentPosition.coerceAtLeast(0L)
-            player.stop()
-            player.prepare()
-            player.seekTo(pos)
-            player.playWhenReady = true
-        }
+        scope.launch { app.settingsRepository.setEarcPassthrough(!_state.value.earcPassthrough) }
     }
 
     fun toggleNightMode() {
-        val newVal = !nightModeEnabled
-        nightModeEnabled = newVal
-        applyNightModeEffect()
-        scope.launch {
-            app.settingsRepository.setNightModeEnabled(newVal)
-        }
+        scope.launch { app.settingsRepository.setNightModeEnabled(!_state.value.nightModeEnabled) }
+    }
+
+    fun cycleAudioOption(option: AudioOption<*>) {
+        val output = _state.value.audioOutput ?: return
+        scope.launch { app.settingsRepository.updateAudioProfile(output.key, option::next) }
     }
 
     fun toggleUltrawideSubtitleShift() {
@@ -1236,16 +1236,35 @@ class HarborPlayerController(
         }
     }
 
-    private fun applyNightModeEffect(sessionId: Int = player.audioSessionId) {
-        val engine = nightModeEffect.update(
-            audioSessionId = sessionId,
-            enabled = nightModeEnabled && !earcEnabled,
-            channelCount = lastAudioChannels,
-        )
+    /** Brings the player in line with the audio settings. Only what the decoder or the output depends on restarts the sound. */
+    private fun applyAudioSettings(settings: AppSettings, devices: List<AudioOutput>) {
+        if (released) return
+        val output = devices.playing(settings.audioDeviceKey)
+        val profile = settings.audioProfile(output?.key)
+        val decoderChanged = earcEnabled != settings.earcPassthroughEnabled || fullRangeAudio != profile.fullRange
+        earcEnabled = settings.earcPassthroughEnabled
+        fullRangeAudio = profile.fullRange
+        val channelsChanged = audioMixProcessor.update(MixSettings(profile, output?.maxChannels, settings.nightModeEnabled))
+
+        // Null leaves the choice to the TV
+        val chosen = output?.takeIf { it.key == settings.audioDeviceKey }
+        if (chosen?.device?.id != preferredDeviceId) {
+            preferredDeviceId = chosen?.device?.id
+            player.setPreferredAudioDevice(chosen?.device)
+        }
         _state.value = _state.value.copy(
-            nightModeEnabled = nightModeEnabled,
-            nightModeEngine = engine,
+            earcPassthrough = earcEnabled,
+            nightModeEnabled = settings.nightModeEnabled,
+            audioOutput = output,
+            audioProfile = profile,
         )
+        val playing = player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING
+        if (playing && (decoderChanged || channelsChanged)) {
+            val position = player.currentPosition.coerceAtLeast(0L)
+            player.stop()
+            player.prepare()
+            player.seekTo(position)
+        }
     }
 
     private fun applyAfrForFps(fps: Float, explicitSurface: Surface? = null) {
@@ -1320,7 +1339,7 @@ class HarborPlayerController(
         seekCommitJob?.cancel()
         wolJob?.cancel()
         dvStallWatchdogJob?.cancel()
-        nightModeEffect.release()
+        audioSettingsJob?.cancel()
         afrController.restore(activityProvider())
         player.clearVideoFrameMetadataListener(frameMetadataListener)
         player.removeListener(playerListener)

@@ -16,6 +16,7 @@ room = "2.8.5"
 okhttp = "5.5.1"
 ktor = "3.6.1"
 smbj = "0.15.0"
+jna = "5.19.1"
 coil = "3.6.3"
 materialIcons = "1.7.8"
 zxingCore = "3.5.3"
@@ -63,6 +64,7 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 ktor-server-core = { group = "io.ktor", name = "ktor-server-core", version.ref = "ktor" }
 ktor-server-cio = { group = "io.ktor", name = "ktor-server-cio", version.ref = "ktor" }
 
+jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
 
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }

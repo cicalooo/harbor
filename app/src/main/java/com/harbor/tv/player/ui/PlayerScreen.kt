@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -109,13 +110,16 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.harbor.tv.HarborApplication
 import com.harbor.tv.R
+import com.harbor.tv.data.settings.AUDIO_OPTIONS
 import com.harbor.tv.data.settings.AppSettings
+import com.harbor.tv.data.settings.AudioOption
 import com.harbor.tv.data.settings.SubtitleColorPreset
 import com.harbor.tv.data.settings.SubtitleEdgePreset
 import com.harbor.tv.data.settings.SubtitleFontPreset
 import com.harbor.tv.player.AdditiveSeekController
 import com.harbor.tv.player.AspectZoomMode
 import com.harbor.tv.player.ChapterMark
+import com.harbor.tv.player.CodecStatsResolver
 import com.harbor.tv.player.HarborPlayerController
 import com.harbor.tv.player.PlayerUiState
 import com.harbor.tv.player.VideoAspectCalculator
@@ -738,6 +742,7 @@ fun PersistentPlayerLayer(
                                 onSelectTrack = { controller.selectAudioTrack(it) },
                                 onToggleEarc = { controller.toggleEarcPassthrough() },
                                 onToggleNightMode = { controller.toggleNightMode() },
+                                onCycleAudioOption = { controller.cycleAudioOption(it) },
                                 onAdjustDelay = { controller.adjustAudioDelay(it) },
                                 onResetDelay = { controller.resetAudioDelay() },
                                 onClearTrackRule = { controller.resetActiveTrackRule() },
@@ -1382,6 +1387,12 @@ private fun NerdStatsOverlay(
             "HDR / Bitrate: ${s.hdrProfile.ifBlank { "SDR" }} • ${if (s.bitrateKbps > 0) "${s.bitrateKbps} kbps" else "—"} • Drops: ${s.droppedFrames}",
             "Audio Decoder: ${s.audioDecoderName.ifBlank { "—" }} ($audioOutputLabel)",
             "Audio: ${s.audioCodec.ifBlank { "—" }} • ${s.audioChannels}ch • ${s.audioSampleRateHz} Hz",
+            "Audio Out: " + listOfNotNull(
+                "${s.audioOutputChannels}ch",
+                state.audioOutput?.label,
+                "Night Mode ${if (state.nightModeEnabled) "on" else "off"}",
+                s.dolbyFullRange?.let { if (it) "Dolby compression off" else "Dolby compression on (couldn't turn it off)" },
+            ).joinToString(" • "),
             "Buffer / AFR: ${s.bufferedSeconds}s • ${String.format(Locale.US, "%.1f", s.currentMbps)} Mbps (pk ${String.format(Locale.US, "%.1f", s.peakMbps)}) • ${if (state.afrStatus.active) state.afrStatus.modeLabel else "AFR Off"}",
         )
         lines.forEach { line ->
@@ -1458,11 +1469,14 @@ private fun AudioDrawer(
     onSelectTrack: (com.harbor.tv.player.TrackOption) -> Unit,
     onToggleEarc: () -> Unit,
     onToggleNightMode: () -> Unit,
+    onCycleAudioOption: (AudioOption<*>) -> Unit,
     onAdjustDelay: (Long) -> Unit,
     onResetDelay: () -> Unit,
     onClearTrackRule: () -> Unit,
     onClose: () -> Unit,
 ) {
+    // With eARC on, tracks the soundbar can't take are still decoded and mixed here
+    val passedThrough = state.nerdStats.audioDecoderName == CodecStatsResolver.PASSTHROUGH_LABEL
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1510,15 +1524,14 @@ private fun AudioDrawer(
             }
             item {
                 val nightSubtitle = when {
-                    state.earcPassthrough -> "Turn off eARC Passthrough to enable DRC"
-                    state.nightModeEnabled && state.nightModeEngine.isNotBlank() -> "Active (${state.nightModeEngine})"
+                    passedThrough -> "Turn off eARC Passthrough to enable DRC"
                     state.nightModeEnabled -> "Compressing peaks & lifting dialogue"
                     else -> "Compress loud peaks for late-night viewing"
                 }
                 DrawerTrackRow(
                     title = "Night Mode (DRC): ${if (state.nightModeEnabled) "ON" else "OFF"}",
                     subtitle = nightSubtitle,
-                    selected = state.nightModeEnabled && !state.earcPassthrough,
+                    selected = state.nightModeEnabled && !passedThrough,
                     textColor = textColor,
                     accentColor = accentColor,
                     onClick = onToggleNightMode,
@@ -1549,6 +1562,22 @@ private fun AudioDrawer(
                             color = HarborColors.TextSecondary,
                         )
                     }
+                }
+            }
+            state.audioOutput?.takeIf { !passedThrough }?.let { output ->
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Text("MIX FOR ${output.label.uppercase()}", style = MaterialTheme.typography.labelMedium, color = accentColor)
+                }
+                items(AUDIO_OPTIONS) { option ->
+                    DrawerTrackRow(
+                        title = "${option.title}: ${option.valueText(state.audioProfile)}",
+                        subtitle = "",
+                        selected = false,
+                        textColor = textColor,
+                        accentColor = accentColor,
+                        onClick = { onCycleAudioOption(option) },
+                    )
                 }
             }
             state.activeTrackRuleScope?.let { scopeLabel ->
