@@ -13,6 +13,7 @@ import com.harbor.tv.data.db.HarborDatabase
 import com.harbor.tv.data.settings.SettingsRepository
 import com.harbor.tv.data.sync.BeaconSync
 import com.harbor.tv.metadata.TmdbScraper
+import com.harbor.tv.player.AudioOutputs
 import com.harbor.tv.player.VideoThumbnailFetcher
 import com.harbor.tv.sources.SourceRepository
 import com.harbor.tv.sources.smb.SmbClientManager
@@ -43,6 +44,10 @@ class HarborApplication : Application(), SingletonImageLoader.Factory {
 
     val settingsRepository: SettingsRepository by lazy {
         SettingsRepository(this)
+    }
+
+    val audioOutputs: AudioOutputs by lazy {
+        AudioOutputs(this)
     }
 
     val smbClientManager: SmbClientManager by lazy {

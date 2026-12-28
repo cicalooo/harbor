@@ -16,6 +16,11 @@
 -dontwarn io.github.anilbeesetti.nextlib.**
 -dontwarn androidx.media3.**
 
+# JNA finds these by name (DolbyRangeControl)
+-keep class com.sun.jna.** { *; }
+-keep interface * extends com.sun.jna.Library { *; }
+-dontwarn java.awt.**
+
 # Kotlinx Serialization
 -keepattributes *Annotation*,InnerClasses
 -keepclassmembers class kotlinx.serialization.json.** { *; }

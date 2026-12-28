@@ -15,6 +15,9 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.text.TextOutput
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderManager
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.DecoderMode
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegAudioRenderer
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FullRangeDolbyRenderer
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import io.github.anilbeesetti.nextlib.media3ext.renderer.OffsetRenderer
 import java.util.concurrent.CopyOnWriteArrayList
@@ -23,6 +26,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 class HarborRenderersFactory(
     context: Context,
     private val earcPassthroughProvider: () -> Boolean,
+    private val fullRangeProvider: () -> Boolean,
+    private val audioMixProcessor: AudioMixProcessor,
     val audioDelayProcessor: AudioDelayProcessor,
 ) : NextRenderersFactory(context) {
 
@@ -59,7 +64,7 @@ class HarborRenderersFactory(
         val defaultSink = DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .setAudioProcessors(arrayOf(audioDelayProcessor))
+            .setAudioProcessors(arrayOf(audioMixProcessor, audioDelayProcessor))
             .build()
         return object : ForwardingAudioSink(defaultSink) {
             override fun supportsFormat(format: Format): Boolean {
@@ -90,17 +95,28 @@ class HarborRenderersFactory(
     ) {
         // Always keep EXTENSION_RENDERER_MODE_ON so MediaCodecAudioRenderer handles live eARC bitstream
         // passthrough when enabled, while NextLib's FfmpegAudioRenderer handles local PCM decoding whenever
-        // passthrough is disabled or unsupported by the TV/soundbar.
+        // passthrough is disabled or unsupported by the TV/soundbar. For full range, the TV's own Dolby and DTS decoders
+        // are hidden: they compress and fold down in ways Harbor can't see. Passthrough doesn't ask for a decoder.
+        val selector = MediaCodecSelector { mimeType, secure, tunneling ->
+            if (fullRangeProvider() && mimeType in FULL_RANGE_TYPES && FfmpegLibrary.supportsFormat(mimeType)) {
+                emptyList()
+            } else {
+                mediaCodecSelector.getDecoderInfos(mimeType, secure, tunneling)
+            }
+        }
         super.buildAudioRenderers(
             context,
             EXTENSION_RENDERER_MODE_ON,
-            mediaCodecSelector,
+            selector,
             enableDecoderFallback,
             audioSink,
             eventHandler,
             eventListener,
             out,
         )
+        // Before NextLib's own FFmpeg renderer: the first of two equals gets the track
+        val index = out.indexOfFirst { it is FfmpegAudioRenderer }.takeIf { it >= 0 } ?: out.size
+        out.add(index, FullRangeDolbyRenderer(eventHandler, eventListener, audioSink) { fullRangeProvider() })
     }
 
     override fun buildTextRenderers(
@@ -120,5 +136,16 @@ class HarborRenderersFactory(
                 textRenderers += r
             }
         }
+    }
+
+    private companion object {
+        val FULL_RANGE_TYPES = setOf(
+            MimeTypes.AUDIO_AC3,
+            MimeTypes.AUDIO_E_AC3,
+            MimeTypes.AUDIO_E_AC3_JOC,
+            MimeTypes.AUDIO_TRUEHD,
+            MimeTypes.AUDIO_DTS,
+            MimeTypes.AUDIO_DTS_HD,
+        )
     }
 }

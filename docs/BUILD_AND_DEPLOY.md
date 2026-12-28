@@ -97,7 +97,7 @@ If you switch to a dedicated production release keystore:
 
 ## 5. Test Suite Overview
 
-Unit tests live under `app/src/test/java/com/harbor/tv/` (28 suites, 88 unit tests):
+Unit tests live under `app/src/test/java/com/harbor/tv/` (41 suites, 148 unit tests):
 
 | Test Class | Coverage |
 |---|---|
@@ -109,6 +109,10 @@ Unit tests live under `app/src/test/java/com/harbor/tv/` (28 suites, 88 unit tes
 | `metadata/FilenameParserTest.kt` | 4K DV movies, Beacon `Dark Matter` / `MobLand` episodes, multi-episode patterns, joined `1080pWEBRip` tokens, numeric episode titles, future title years (`2049`) |
 | `metadata/TmdbScraperLogicTest.kt` | `mergePreservedFields` custom title lock & rating preservation across rescrapes, polymorphic `/account_states` `rated` parsing, `0.5`–`10.0` step snapping |
 | `player/AdditiveSeekControllerTest.kt` | Escalating `+10s → +30s → +1m → +3m → +5m` step progression and direction reversal reset |
+| `player/ChannelMixerTest.kt` | Output layouts for mono to 7.1, no overload, broadcast balance, 6.1 back channel, levels, kept distance between quiet and loud, Night Mode balance and switch-off, limiter |
+| `player/AudioMixProcessorTest.kt` | Channel folding on PCM buffers, bit-exact stereo, when a change needs a restart, Night Mode switched off during playback |
+| `player/AudioOutputsTest.kt` | Chosen device while connected, channel limits by connection, device labels |
+| `data/settings/AudioOutputProfileTest.kt` | Options kept for each device, damaged or newer values, cycling through every value |
 | `player/AutoFrameRateControllerTest.kt` | AFR cadence selection (`25fps` on `24/60Hz` panel picks `60Hz`, `23.976fps` prefers exact fractional match, `25fps` -> `50Hz`) |
 | `player/BufferHealthTrackerTest.kt` | Transfer byte tracking, Mbps window rate calculation, peak Mbps, and sparkline history resets |
 | `player/CodecStatsResolverTest.kt` | Resolution/aspect labels, HDR10+ hybrid profile detection, and hardware/software decoder stats resolution |

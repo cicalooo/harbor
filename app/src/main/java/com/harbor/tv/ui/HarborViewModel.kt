@@ -30,6 +30,7 @@ import com.harbor.tv.data.db.ViewPreferenceEntity
 import com.harbor.tv.data.db.escapeSqlLikeQuery
 import com.harbor.tv.data.db.sanitizeFts4Query
 import com.harbor.tv.data.settings.AppSettings
+import com.harbor.tv.data.settings.AudioOption
 import com.harbor.tv.data.settings.HarborThemePreset
 import com.harbor.tv.data.settings.HomeHeroStyle
 import com.harbor.tv.data.settings.HomeRowCardStyle
@@ -40,6 +41,7 @@ import com.harbor.tv.metadata.TmdbAuthToken
 import com.harbor.tv.metadata.TmdbScraper
 import com.harbor.tv.metadata.TmdbSearchCandidate
 import com.harbor.tv.player.AspectZoomMode
+import com.harbor.tv.player.AudioOutput
 import com.harbor.tv.sources.BrowseNode
 import com.harbor.tv.sources.WakeOnLanClient
 import com.harbor.tv.sources.usb.UsbVolumeInfo
@@ -1155,6 +1157,17 @@ class HarborViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setNightModeEnabled(enabled: Boolean) = viewModelScope.launch {
         app.settingsRepository.setNightModeEnabled(enabled)
+    }
+
+    val audioOutputs: StateFlow<List<AudioOutput>> = app.audioOutputs.devices
+
+    fun refreshAudioOutputs() = app.audioOutputs.refresh()
+
+    /** A blank [key] follows the TV. */
+    fun setAudioDevice(key: String) = viewModelScope.launch { app.settingsRepository.setAudioDevice(key) }
+
+    fun cycleAudioOption(output: AudioOutput, option: AudioOption<*>) = viewModelScope.launch {
+        app.settingsRepository.updateAudioProfile(output.key, option::next)
     }
 
     fun setThemePreset(preset: HarborThemePreset) = viewModelScope.launch {
