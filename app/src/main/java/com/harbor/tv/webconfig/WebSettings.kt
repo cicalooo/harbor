@@ -3,6 +3,7 @@ package com.harbor.tv.webconfig
 import com.harbor.tv.data.db.FileBrowserViewMode
 import com.harbor.tv.data.db.ViewMode
 import com.harbor.tv.data.settings.AppSettings
+import com.harbor.tv.data.settings.AudioOutputKind
 import com.harbor.tv.data.settings.HarborThemePreset
 import com.harbor.tv.data.settings.HomeHeroStyle
 import com.harbor.tv.data.settings.HomeRowCardStyle
@@ -105,13 +106,19 @@ internal val WEB_SETTINGS: Map<String, List<WebSetting>> = linkedMapOf(
     ),
     "Playback and HDR" to listOf(
         choice("Aspect ratio", AspectZoomMode.entries, { it.label }, { AspectZoomMode.fromId(it.defaultAspectModeId) }, { setDefaultAspectMode(it) }),
-        switch("eARC passthrough", { it.earcPassthroughEnabled }, { setEarcPassthrough(it) }, "Sends the original audio to your receiver or soundbar"),
-        switch("Night mode", { it.nightModeEnabled }, { setNightModeEnabled(it) }, "Softens loud peaks and lifts dialogue"),
         switch("Match frame rate", { it.autoFrameRateEnabled }, { setAutoFrameRate(it) }),
         choice("Preferred HDR format", listOf(false, true), { hdrPreferenceLabel(it) }, { it.preferHdr10 }, { setPreferHdr10(it) }, "For files that hold both"),
         switch("Dim controls and subtitles in HDR", { it.hdrSafeOsdEnabled }, { setHdrSafeOsd(it) }),
         switch("Next-up card", { it.nextUpEnabled }, { setNextUp(it) }, "Counts down before the next title"),
         switch("Cast to Harbor (DLNA)", { it.dlnaReceiverEnabled }, { setDlnaReceiverEnabled(it) }, "Lets phone apps play videos here while Harbor is open"),
+    ),
+    "Sound" to listOf(
+        choice(
+            "Audio output", AudioOutputKind.CHOICES, { it.label }, { it.audioOutput }, { setAudioOutput(it) },
+            "Harbor keeps a mix for each one. Change it on the TV",
+        ),
+        switch("eARC passthrough", { it.earcPassthroughEnabled }, { setEarcPassthrough(it) }, "Sends the original audio to your receiver or soundbar. Only for Automatic and eARC / ARC"),
+        switch("Night mode", { it.nightModeEnabled }, { setNightModeEnabled(it) }, "Softens loud peaks and lifts dialogue"),
         choice("Audio language", LANG_PRESETS, { languageLabel(it, "Media Default") }, { language(it.defaultAudioLanguage) }, { setDefaultAudioLanguage(it) }),
     ),
     "Subtitles" to listOf(

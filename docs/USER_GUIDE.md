@@ -120,9 +120,9 @@ While watching video (`PlayerScreen` / `PersistentPlayerLayer`), active playback
 
 ### OSD Controls & Drawers
 - **Transport Bar**: Play/Pause, **Previous** / **Next** contextual queue skip (`Next Episode`, folder neighbors, or playlist items), Seekbar with speed-adjusted **"Ends at"** wall-clock time, and **Stop**.
-- **Audio**: Switch audio tracks (defaults to **Media Default**, selecting the container's default track unless overridden), toggle **HDMI eARC Passthrough** or **Night Mode (DRC)** (softens loud peaks and lifts dialogue, equally on all channels so the balance stays; off leaves the sound untouched), set the mix for the current audio device (see [Sound for each audio device](#sound-for-each-audio-device)), and adjust live **A/V Audio Delay** (ms) with a one-click reset to `0 ms`.
+- **Audio**: Switch audio tracks (defaults to **Media Default**, selecting the container's default track unless overridden), toggle **eARC Passthrough** (hidden while an output is chosen that doesn't use it) or **Night Mode (DRC)** (softens loud peaks and lifts dialogue, equally on all channels so the balance stays; off leaves the sound untouched), set the mix for the current audio output (under **Sound Mix**, see [Sound for each audio output](#sound-for-each-audio-output)), and adjust live **A/V Audio Delay** (ms) with a one-click reset to `0 ms`.
 - **Subtitles**: Switch embedded or sidecar subtitle tracks (defaults to **Forced Only**, suppressing full default subtitles while preserving forced tracks and detecting hyphenated sidecar tags like `.en-sdh.srt`, `.eng-forced.srt`, and `.pt-br.srt`) and adjust live **Subtitle Sync Offset** (ms) with a one-click reset to `0 ms`.
-- **Video**: Cycle **Aspect Mode** (`Auto / Fit (16:9)`, `Zoom / Fill`, `Stretch 16:9`, `Original (90%)`), inspect **Auto Frame Rate** (matches `1x`–`5x` panel cadence without dropping below content FPS), and toggle **Codec Nerd-Stats** (decoder, hardware vs software, resolution + aspect ratio, HDR/HDR10+ profile, FPS, bitrate, dropped frames, eARC passthrough vs PCM audio output status, channels sent out, audio device, Night Mode, Dolby compression, buffered seconds, and the live SMB/HTTP **Buffer Health Sparkline** graph in Mbps).
+- **Video**: Cycle **Aspect Mode** (`Auto / Fit (16:9)`, `Zoom / Fill`, `Stretch 16:9`, `Original (90%)`), inspect **Auto Frame Rate** (matches `1x`–`5x` panel cadence without dropping below content FPS), and toggle **Codec Nerd-Stats** (decoder, hardware vs software, resolution + aspect ratio, HDR/HDR10+ profile, FPS, bitrate, dropped frames, eARC passthrough vs PCM audio output status, channels sent out, audio output, Night Mode, Dolby compression, buffered seconds, and the live SMB/HTTP **Buffer Health Sparkline** graph in Mbps).
 - **Queue**: View and jump between queued items or episodes (automatically scrolls and focuses the currently playing item).
 - **Chapters**: For files with chapters, marks on the progress bar, the current chapter's name beside the time, and a list to jump from.
 - **Skip Intro**: When a chapter is named "Intro", "Opening" or similar and lasts up to three minutes, press **OK** while the prompt shows to jump past it. Files without named chapters don't get the prompt.
@@ -130,47 +130,62 @@ While watching video (`PlayerScreen` / `PersistentPlayerLayer`), active playback
 - **What plays next**: A show carries on from one season into the next; specials are kept separate. A film leads on to another title only in a playlist. When nothing follows, the player closes. **Continue Watching** keeps one card per show: the episode in progress, or the next unwatched one. To drop a film or a whole show from it, hold **OK** on its card and pick **Remove from Continue Watching**. Your place and watched marks stay, and playing it again brings it back.
 - **Voice and system controls**: Play, pause, stop, skip and seek commands from the TV's assistant or other system media controls reach Harbor while it's on screen.
 
-### Sound for each audio device
+### Sound for each audio output
 
-Harbor mixes every track, mono to 7.1, to the speakers or headphones it plays through, and remembers the options for each device. Set them under **Settings → Playback & HDR** or in the player's **Audio** panel. They apply while Harbor decodes the sound, not to sound passed through over eARC, and they aren't on the Web Config page.
+Harbor mixes every track, mono to 7.1, to the speakers or headphones it plays through, and keeps a separate mix for each output. Set it under **Settings → Sound**. While a video plays, **Audio → Sound Mix** changes the mix of the current output. It applies while Harbor decodes the sound, not to sound passed through.
+
+**Audio Output** offers:
+
+- **Automatic**: follows the TV's own sound setting. The row shows where that leads, such as `Automatic (USB audio)`. Bluetooth and wired headphones are found this way and share a mix of their own.
+- **TV speakers**
+- **Optical**: folds surround down to stereo, because optical has no room for more uncompressed channels.
+- **eARC / ARC**: a soundbar or receiver on HDMI.
+- **USB audio**: headphones, a wireless dongle or a sound card. While it's unplugged, Harbor follows the TV.
+
+Many TVs don't list optical or ARC for apps, or only mirror their speakers to them. Harbor then can't send the sound there itself, so choose the output in the TV's sound settings too. The mix you set for it applies either way, and the help beside the setting says when this is the case.
+
+**Passthrough (eARC / ARC)** is the other way to use a soundbar: it sends Dolby and DTS untouched, and the soundbar does the mixing. Harbor's mix and Night Mode then only apply to tracks the soundbar can't take. Passthrough works with `Automatic` and `eARC / ARC`. With any other output chosen Harbor always decodes, and the switch is hidden.
 
 | Option | What it does |
 |---|---|
-| **Audio Device** | `Automatic` follows the TV's own sound setting. Pick a device to send Harbor's sound there while it is connected (in Settings only). |
-| **Speaker Layout** | `Automatic` folds surround down to stereo for USB, Bluetooth, wired headphones and optical, and otherwise sends what the track holds. Or always `Mono`, `Stereo`, `5.1` or `7.1`. `As in the track` leaves the mixing to the TV. |
+| **Speaker Layout** | `Automatic` folds surround down to stereo for optical, USB and headphones, and otherwise sends what the track holds. Or always `Mono`, `Stereo`, `5.1` or `7.1`. `As in the track` leaves the mixing to the TV. |
+| **Dolby & DTS Range** | `Full` decodes them in Harbor and ignores the compression stored in Dolby tracks. `Compressed (TV)` leaves them to the TV's own decoder. |
+
+**Sound Levels** opens a page of its own, for the same output:
+
+| Option | What it does |
+|---|---|
 | **Dialogue Level** | The center channel, which carries nearly all speech. |
 | **Surround Level** | The side and back channels, also when they are folded into stereo. |
 | **Bass Effects (LFE)** | The track's own bass channel. Turn it up when a subwoofer is fed from a stereo signal. |
 | **Volume Boost** | Folding surround down makes it about 8 dB quieter, so that loud scenes keep their full height. A boost brings the level back but holds down the very loudest peaks. |
 | **Fill All Speakers** | Spreads mono and stereo over the center and surround speakers of a 5.1 or 7.1 layout. |
-| **Dolby & DTS Range** | `Full` decodes them in Harbor and ignores the compression stored in Dolby tracks. `Compressed (TV)` leaves them to the TV's own decoder. |
 
 **If loud scenes sound flat:** turn on **Codec Nerd-Stats** and read the **Audio Out** line. It should say `Night Mode off` and, for a Dolby track, `Dolby compression off`. If it does, the rest comes from the TV or the headphones: look for volume leveling, a night or dialogue mode or Dolby processing in the TV's sound settings.
-
-**If optical shows as TV speakers:** some TVs only mirror their speakers to optical, and Android then doesn't list it. Choose `Stereo` as the Speaker Layout for **TV speakers**.
 
 ---
 
 ## 5. Settings & On-Demand Web Config
 
-Settings opens as a grid of tiles, each showing its current state. **OK** opens a category, where a panel explains the highlighted setting. **Back** returns to the tiles.
+Settings opens as a grid of tiles, each showing its current state. **OK** opens a category, where a panel explains the highlighted setting. **Back** returns to the tiles, or from **Sound Levels** to **Sound**.
 
 1. **Appearance**: Choose Color Theme (`Harbor Cyan`, `Cinema Amber`, `Emerald Slate`, `Crimson Noir`, `Amethyst Dusk`, `Pure OLED Mono`), **Ambient Effects** (blurred artwork behind pages, see-through rail, blur behind dialogs; blur needs Android 12 or newer), default view modes independently for **Movies**, **TV Episodes**, **Playlists** (`Poster Grid`, `Wide Grid`, `Detailed List`, `Compact Wall`), and **Files & Sources Default View** (`List`, `Details`, `Tiles`), plus **Show Ratings on Library Media** (`Off` / `TMDB Rating` / `My Rating` / `Both`).
 2. **Home & Menu**: Spotlight size (`Full Banner`, `Compact Banner`, `Hidden`), transition (`Crossfade`, `Slide`, `Rise`, `Cinematic Zoom`, `Instant`), timer (off, or 5 to 30 seconds), number of titles, and whether it keeps cycling while highlighted; Home card style (`Poster 2:3` / `Wide 16:9`), section toggles, and side-rail item visibility. On Home, press **Right** on **Details** for the next spotlight title.
-3. **Playback & HDR**: Default Aspect Ratio Mode (`Auto / Fit (16:9)` default), **HDMI eARC Passthrough**, **Night Mode (Late-Night DRC)**, **Audio Device** and its mix (see [Sound for each audio device](#sound-for-each-audio-device)), **Auto Frame Rate (AFR)**, **Preferred HDR Format** (`Dolby Vision` default, or `HDR10+ / HDR10`; only matters for files that hold both), **HDR-Safe Dimmed OSD**, **Next-Up Auto-Play**, **Cast to Harbor (DLNA)** (off by default), and **Preferred Audio Language** (`Media Default` first, or force a language code).
-4. **Subtitles**: **Color** (`SBS Yellow` default), **Font** (`SBS Broadcast (Sans)` default), **Edge Style** (`Black Outline (SBS)` default), **Font Size**, **Background Opacity**, **Vertical Offset**, **Override Embedded Styles**, and **Preferred Subtitle Language** (`Forced Only` default, or force a language / `und`).
-5. **Library**: Turn **Scan on Launch** on or off, review or remove marked library folders, run **Clean Unscraped Cache**, and restore or clear **Excluded Library Items**.
-6. **Metadata (TMDB)**: Set TMDB v3 API key / v4 Bearer token, test TMDB connectivity, and sign in to your **TMDB Account (QR Code)** to submit, update, and sync star ratings (`0.5`–`10.0`). Enable rating badges on Library cards under **Settings → Appearance → Show Ratings on Library Media** (`Off` / `TMDB Rating` / `My Rating` / `Both`).
-7. **Sync Between TVs**: Share settings, watch history, playlists and library folders with other TVs through **Beacon 0.9 or newer** (off by default). Turn it on on each TV and choose what that TV shares.
+3. **Playback & HDR**: Default Aspect Ratio Mode (`Auto / Fit (16:9)` default), **Auto Frame Rate (AFR)**, **Preferred HDR Format** (`Dolby Vision` default, or `HDR10+ / HDR10`; only matters for files that hold both), **HDR-Safe Dimmed OSD**, **Next-Up Auto-Play**, and **Cast to Harbor (DLNA)** (off by default).
+4. **Sound**: **Audio Output**, **Passthrough (eARC / ARC)**, **Speaker Layout**, **Sound Levels** and **Dolby & DTS Range** (see [Sound for each audio output](#sound-for-each-audio-output)), **Night Mode (Late-Night DRC)**, and **Preferred Audio Language** (`Media Default` first, or force a language code).
+5. **Subtitles**: **Color** (`SBS Yellow` default), **Font** (`SBS Broadcast (Sans)` default), **Edge Style** (`Black Outline (SBS)` default), **Font Size**, **Background Opacity**, **Vertical Offset**, **Override Embedded Styles**, and **Preferred Subtitle Language** (`Forced Only` default, or force a language / `und`).
+6. **Library**: Turn **Scan on Launch** on or off, review or remove marked library folders, run **Clean Unscraped Cache**, and restore or clear **Excluded Library Items**.
+7. **Metadata (TMDB)**: Set TMDB v3 API key / v4 Bearer token, test TMDB connectivity, and sign in to your **TMDB Account (QR Code)** to submit, update, and sync star ratings (`0.5`–`10.0`). Enable rating badges on Library cards under **Settings → Appearance → Show Ratings on Library Media** (`Off` / `TMDB Rating` / `My Rating` / `Both`).
+8. **Sync Between TVs**: Share settings, watch history, playlists and library folders with other TVs through **Beacon 0.9 or newer** (off by default). Turn it on on each TV and choose what that TV shares.
    - A TV that joins takes over the shared settings and keeps the newest watch history.
    - Harbor syncs when it opens, after changes, every minute while it is on screen, and when you leave it.
-   - eARC, night mode, the audio device options, frame rate matching, ambient effects and audio delay stay per TV. SMB and USB folders and SMB passwords are never sent.
+   - eARC, night mode, the audio output and its mix, frame rate matching, ambient effects and audio delay stay per TV. SMB and USB folders and SMB passwords are never sent.
    - **TMDB Sign-In** is off by default because Beacon has no login: anyone on your network could read it.
    - Renamed titles, removed (excluded) items and ratings are not synced.
-8. **Web Config**: Manage Harbor from a phone or laptop on the same network. Scan the **QR code**, or open the address and enter the **6-digit PIN** once. Keep this page open on the TV while you make changes: leaving it turns the web page off.
+9. **Web Config**: Manage Harbor from a phone or laptop on the same network. Scan the **QR code**, or open the address and enter the **6-digit PIN** once. Keep this page open on the TV while you make changes: leaving it turns the web page off.
    - **Sources**: add, edit, test and remove SMB shares and DLNA servers, including Wake-on-LAN addresses. Removing a source also erases watch history and playlist entries for its videos; your files are not touched.
    - **Playlists**: create, rename, reorder, pin and remove them, and add films or episodes by searching your library.
    - **Settings**: the same groups as on the TV. Each change is saved straight away.
    - Backup and restore, clearing artwork, TMDB account sign-in and adding USB drives stay on the TV. The page isn't encrypted, so use it on a network you trust.
-9. **Storage & Backup**: Clear artwork disk cache, switch target SMB share (when multiple SMB shares are saved), and export or restore atomic `VACUUM INTO` `.db` backups via USB/SAF or SMB. Restores display a confirmation dialog, validate the SQLite schema before applying (rolling back automatically if corrupt), stop any active playback, and refresh all library views immediately without restarting Harbor.
-10. **About Harbor**: Version and engine overview. If Harbor has crashed, **Last crash** shows when and why. It stays on the TV and is never sent anywhere; open it to clear it.
+10. **Storage & Backup**: Clear artwork disk cache, switch target SMB share (when multiple SMB shares are saved), and export or restore atomic `VACUUM INTO` `.db` backups via USB/SAF or SMB. Restores display a confirmation dialog, validate the SQLite schema before applying (rolling back automatically if corrupt), stop any active playback, and refresh all library views immediately without restarting Harbor.
+11. **About Harbor**: Version and engine overview. If Harbor has crashed, **Last crash** shows when and why. It stays on the TV and is never sent anywhere; open it to clear it.

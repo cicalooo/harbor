@@ -40,7 +40,7 @@ Browse DLNA/UPnP servers such as [Beacon](https://github.com/cicalooo/beacon), S
 ### Gives you a proper player
 
 - **Picture:** HDR10, HDR10+ and Dolby Vision where your TV supports them, and frame rate matching on TVs that offer it
-- **Sound:** passthrough to a soundbar or receiver over eARC, any track from mono to 7.1 mixed to your speakers or headphones and remembered for each device, a night mode that softens loud scenes, and audio delay adjustment
+- **Sound:** passthrough to a soundbar or receiver over eARC, any track from mono to 7.1 mixed to your speakers or headphones, with a mix kept for each output, a night mode that softens loud scenes, and audio delay adjustment
 - **Subtitles:** built-in and separate subtitle files, with colour, size, position and timing you can change
 - **Series and chapters:** carries on from one episode and season to the next, jumps between chapters, and offers to skip an intro when the file marks one
 - **Keep browsing:** press Back and the film moves to a corner while you look around
