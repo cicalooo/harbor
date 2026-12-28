@@ -148,10 +148,9 @@ data class AppSettings(
     val overrideEmbeddedSubtitleStyles: Boolean = true,
     val ultrawideSubtitleShiftEnabled: Boolean = false,
     val nightModeEnabled: Boolean = false,
-    /** Key of the chosen audio device; blank follows the TV. */
-    val audioDeviceKey: String = "",
-    /** How sound is mixed for each audio device, by its key. */
-    val audioProfiles: Map<String, AudioOutputProfile> = emptyMap(),
+    val audioOutput: AudioOutputKind = AudioOutputKind.AUTO,
+    /** How sound is mixed for each audio output. */
+    val audioProfiles: Map<AudioOutputKind, AudioOutputProfile> = emptyMap(),
     val nextUpEnabled: Boolean = true,
     val themePreset: HarborThemePreset = HarborThemePreset.HARBOR_CYAN,
     val defaultMoviesViewMode: ViewMode = ViewMode.POSTER_GRID,
@@ -210,7 +209,7 @@ class SettingsRepository(private val context: Context) {
         val SUB_OVERRIDE_STYLES = booleanPreferencesKey("sub_override_styles")
         val ULTRAWIDE_SUB_SHIFT = booleanPreferencesKey("ultrawide_sub_shift")
         val NIGHT_MODE_DRC = booleanPreferencesKey("night_mode_drc")
-        val AUDIO_DEVICE = stringPreferencesKey("audio_device")
+        val AUDIO_OUTPUT = stringPreferencesKey("audio_output")
         val AUDIO_PROFILES = stringPreferencesKey("audio_profiles")
         val NEXT_UP_ENABLED = booleanPreferencesKey("next_up_enabled")
         val THEME_PRESET = stringPreferencesKey("theme_preset")
@@ -246,7 +245,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     // Shared between TVs through Beacon. An allow-list, so a new setting stays on this TV until someone decides
-    // otherwise. Left out on purpose: eARC, night mode, the audio device options and frame-rate matching (they depend on
+    // otherwise. Left out on purpose: eARC, night mode, the audio output and its mix, and frame-rate matching (they depend on
     // the TV and its speakers), visual effects (they depend on the TV's speed), and the sync switches themselves.
     private val syncedStrings = listOf(
         Keys.RATING_DISPLAY_MODE, Keys.DEFAULT_AUDIO_LANG, Keys.DEFAULT_SUB_LANG, Keys.SUB_COLOR, Keys.SUB_FONT,
@@ -289,7 +288,7 @@ class SettingsRepository(private val context: Context) {
             overrideEmbeddedSubtitleStyles = prefs[Keys.SUB_OVERRIDE_STYLES] ?: true,
             ultrawideSubtitleShiftEnabled = prefs[Keys.ULTRAWIDE_SUB_SHIFT] ?: false,
             nightModeEnabled = prefs[Keys.NIGHT_MODE_DRC] ?: false,
-            audioDeviceKey = prefs[Keys.AUDIO_DEVICE] ?: "",
+            audioOutput = AudioOutputKind.fromId(prefs[Keys.AUDIO_OUTPUT]),
             audioProfiles = decodeAudioProfiles(prefs[Keys.AUDIO_PROFILES]),
             nextUpEnabled = prefs[Keys.NEXT_UP_ENABLED] ?: true,
             themePreset = HarborThemePreset.fromId(prefs[Keys.THEME_PRESET]),
@@ -385,11 +384,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun setOverrideEmbeddedSubtitleStyles(enabled: Boolean) = update { it[Keys.SUB_OVERRIDE_STYLES] = enabled }
     suspend fun setUltrawideSubtitleShift(enabled: Boolean) = update { it[Keys.ULTRAWIDE_SUB_SHIFT] = enabled }
     suspend fun setNightModeEnabled(enabled: Boolean) = update { it[Keys.NIGHT_MODE_DRC] = enabled }
-    suspend fun setAudioDevice(key: String) = update { it[Keys.AUDIO_DEVICE] = key }
-    /** Changes the options of one audio device. The last value read is passed in, so quick presses don't get lost. */
-    suspend fun updateAudioProfile(deviceKey: String, change: (AudioOutputProfile) -> AudioOutputProfile) = update {
+    suspend fun setAudioOutput(output: AudioOutputKind) = update { it[Keys.AUDIO_OUTPUT] = output.name }
+    /** Changes the mix of one audio output. The last value read is passed in, so quick presses don't get lost. */
+    suspend fun updateAudioProfile(output: AudioOutputKind, change: (AudioOutputProfile) -> AudioOutputProfile) = update {
         val profiles = decodeAudioProfiles(it[Keys.AUDIO_PROFILES])
-        it[Keys.AUDIO_PROFILES] = encodeAudioProfiles(profiles + (deviceKey to change(profiles[deviceKey] ?: AudioOutputProfile())))
+        it[Keys.AUDIO_PROFILES] = encodeAudioProfiles(profiles + (output to change(profiles[output] ?: AudioOutputProfile())))
     }
     suspend fun setNextUpEnabled(enabled: Boolean) = update { it[Keys.NEXT_UP_ENABLED] = enabled }
     suspend fun setThemePreset(preset: HarborThemePreset) = update { it[Keys.THEME_PRESET] = preset.id }

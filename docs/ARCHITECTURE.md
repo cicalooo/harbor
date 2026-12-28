@@ -48,7 +48,7 @@ app/src/main/java/com/harbor/tv/
 │   ├── AdditiveSeekController.kt # Monotonic-clock Kodi-style escalating step seek state machine
 │   ├── AudioDelayProcessor.kt    # Thread-safe 16/24/32-bit & float PCM audio sink delay AudioProcessor
 │   ├── AudioMixProcessor.kt      # Media3 AudioProcessor around ChannelMixer; tells when the sound must restart
-│   ├── AudioOutputs.kt           # Connected audio devices, their channel limits and where sound goes
+│   ├── AudioOutputs.kt           # The audio output to mix for: chosen or found, listed by Android or not
 │   ├── AutoFrameRateController.kt# Display.Mode 1x-5x cadence matcher (no down-convert) + Surface.setFrameRate
 │   ├── BufferHealthTracker.kt    # SMB/HTTP TransferListener bitrate & rolling sparkline sampler
 │   ├── ChannelMixer.kt           # Mono to 7.1 mix matrix, linked Night Mode compressor and peak limiter
@@ -102,7 +102,7 @@ app/src/main/java/com/harbor/tv/
 │   │   ├── PlaylistsScreen.kt
 │   │   ├── SourcesScreen.kt      # Two-pane Files & Sources browser + stable focus management
 │   │   ├── SearchScreen.kt       # Whole-library search from the menu
-│   │   └── SettingsScreen.kt     # Category tiles, full-width category pages with a help panel, Web Config host
+│   │   └── SettingsScreen.kt     # Category tiles, full-width category pages with a help panel and sub-pages (`parent`), Web Config host
 │   └── theme/
 │       └── HarborTheme.kt        # Dark TV palette, LocalHarborPalette, HDR-safe colors, typography
 ├── util/
@@ -211,9 +211,10 @@ Extension stripping is restricted to real media/subtitle extensions so dotted ti
 
 - **`HarborRenderersFactory`, `AudioMixProcessor` & `AudioDelayProcessor`**:
   - Extends NextLib's `NextRenderersFactory` (`EXTENSION_RENDERER_MODE_ON`, `DecoderMode.HARDWARE` video + `DecoderMode.AUTO` audio), wraps a live HDMI/eARC-capable `DefaultAudioSink.Builder(context)` in a `ForwardingAudioSink` that dynamically gates bitstream passthrough vs local PCM decode at runtime via `earcPassthroughProvider()`, injects the thread-safe `AudioDelayProcessor` (supporting 16/24/32-bit and float PCM with clean flush/reset), and propagates live subtitle delay to NextLib `OffsetRenderer` instances.
-  - `AudioMixProcessor` runs before the delay. `ChannelMixer` folds or spreads the decoded channels to the `SpeakerLayout` of the current device, lowering the whole mix until the main channels can't overload it, because a limiter would flatten loud scenes. Night Mode is one gain for all channels, computed there too rather than by an Android audio effect, so it works the same on every TV and is gone when switched off. A stereo track on a stereo device passes bit for bit.
+  - `AudioMixProcessor` runs before the delay. `ChannelMixer` folds or spreads the decoded channels to the `SpeakerLayout` of the current output, lowering the whole mix until the main channels can't overload it, because a limiter would flatten loud scenes. Night Mode is one gain for all channels, computed there too rather than by an Android audio effect, so it works the same on every TV and is gone when switched off. A stereo track on a stereo device passes bit for bit.
   - FFmpeg applies the compression stored in AC-3 and E-AC-3 tracks by default (`drc_scale = 1`), and NextLib has no setting for it. With **Dolby & DTS Range** on `Full`, `HarborRenderersFactory` hides the TV's own Dolby and DTS decoders, and `FullRangeDolbyRenderer` (in NextLib's package, where its decoder is visible) creates the decoder and has `DolbyRangeControl` set `drc_scale` to 0 before the first packet. Check both when NextLib is updated: they rely on the private field `FfmpegAudioDecoder.nativeContext`.
-  - `HarborPlayerController.applyAudioSettings` follows the settings and the connected devices while a video plays. It restarts the sound only when the decoder or the number of channels changes. Options are stored for each device (`AppSettings.audioProfiles`, by type and name) and never synced.
+  - `HarborPlayerController.applyAudioSettings` follows the settings and the connected devices while a video plays. It restarts the sound only when the decoder or the number of channels changes. A mix is stored for each `AudioOutputKind` (`AppSettings.audioProfiles`) and never synced.
+  - `AudioOutputs.resolve` turns the chosen output into the one to mix for. Optical, ARC and the TV speakers keep their mix when Android doesn't list them, while a missing USB device means it's unplugged and the TV's default counts. Passthrough is only honored for `Automatic` and `eARC / ARC` (`allowsPassthrough`).
 - **`HarborExtractorsFactory` & `VideoFormatSanitizer`**:
   - Wraps `DefaultExtractorsFactory` (with CBR seeking enabled) to inspect video `TrackOutput.format(...)` headers.
   - Detects ISO/AV1 `av1C` `AV1CodecConfigurationRecord` (`0x81` header + `seq_profile` + reserved bits + OBU forbidden bit) to rewrite mismatched Matroska/MP4 Dolby Vision `dvhe.08.*` tags on AV1 bitstreams to `dav1.10.<level>` (preventing HEVC decoders like `c2.mtk.dvhe.st.decoder` from stalling on AV1 packets).

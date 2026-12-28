@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -110,9 +109,11 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.harbor.tv.HarborApplication
 import com.harbor.tv.R
-import com.harbor.tv.data.settings.AUDIO_OPTIONS
 import com.harbor.tv.data.settings.AppSettings
 import com.harbor.tv.data.settings.AudioOption
+import com.harbor.tv.data.settings.SOUND_LEVEL_OPTIONS
+import com.harbor.tv.data.settings.SOUND_RANGE_OPTION
+import com.harbor.tv.data.settings.SPEAKER_LAYOUT_OPTION
 import com.harbor.tv.data.settings.SubtitleColorPreset
 import com.harbor.tv.data.settings.SubtitleEdgePreset
 import com.harbor.tv.data.settings.SubtitleFontPreset
@@ -1389,7 +1390,7 @@ private fun NerdStatsOverlay(
             "Audio: ${s.audioCodec.ifBlank { "—" }} • ${s.audioChannels}ch • ${s.audioSampleRateHz} Hz",
             "Audio Out: " + listOfNotNull(
                 "${s.audioOutputChannels}ch",
-                state.audioOutput?.label,
+                state.audioOutput?.let { if (it.device == null) "${it.kind.label} (mix only)" else it.kind.label },
                 "Night Mode ${if (state.nightModeEnabled) "on" else "off"}",
                 s.dolbyFullRange?.let { if (it) "Dolby compression off" else "Dolby compression on (couldn't turn it off)" },
             ).joinToString(" • "),
@@ -1477,6 +1478,24 @@ private fun AudioDrawer(
 ) {
     // With eARC on, tracks the soundbar can't take are still decoded and mixed here
     val passedThrough = state.nerdStats.audioDecoderName == CodecStatsResolver.PASSTHROUGH_LABEL
+    var showMix by remember { mutableStateOf(false) }
+    var mixWasShown by remember { mutableStateOf(false) }
+    val mixRowFocusRequester = remember { FocusRequester() }
+    // Kept here so the row that opened the mix is still in view, and can take the highlight, on the way back
+    val listState = rememberLazyListState()
+    LaunchedEffect(showMix) {
+        if (showMix) {
+            mixWasShown = true
+            initialFocusRequester.requestFocusWithRetry(attempts = 8)
+        } else if (mixWasShown && !mixRowFocusRequester.requestFocusWithRetry(attempts = 8)) {
+            initialFocusRequester.requestFocusWithRetry(attempts = 8)
+        }
+    }
+    BackHandler(enabled = showMix) { showMix = false }
+    if (showMix) {
+        SoundMixPage(state, textColor, accentColor, initialFocusRequester, onCycleAudioOption, onBack = { showMix = false })
+        return
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1487,6 +1506,7 @@ private fun AudioDrawer(
             OutlinedButton(onClick = onClose, scale = ButtonDefaults.scale(focusedScale = 1.02f)) { Text("Close") }
         }
         LazyColumn(
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(6.dp),
             modifier = Modifier.weight(1f),
@@ -1509,17 +1529,19 @@ private fun AudioDrawer(
                 Spacer(Modifier.height(4.dp))
                 Text("OUTPUT & SYNC", style = MaterialTheme.typography.labelMedium, color = accentColor)
             }
-            item {
-                Button(
-                    onClick = onToggleEarc,
-                    scale = ButtonDefaults.scale(focusedScale = 1.02f),
-                    modifier = if (state.audioTracks.isEmpty()) {
-                        Modifier.fillMaxWidth().focusRequester(initialFocusRequester)
-                    } else {
-                        Modifier.fillMaxWidth()
-                    },
-                ) {
-                    Text(if (state.earcPassthrough) "eARC Passthrough: ON" else "eARC Passthrough: OFF (PCM)")
+            if (state.passthroughAllowed) {
+                item {
+                    Button(
+                        onClick = onToggleEarc,
+                        scale = ButtonDefaults.scale(focusedScale = 1.02f),
+                        modifier = if (state.audioTracks.isEmpty()) {
+                            Modifier.fillMaxWidth().focusRequester(initialFocusRequester)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        },
+                    ) {
+                        Text(if (state.earcPassthrough) "eARC Passthrough: ON" else "eARC Passthrough: OFF (PCM)")
+                    }
                 }
             }
             item {
@@ -1535,6 +1557,11 @@ private fun AudioDrawer(
                     textColor = textColor,
                     accentColor = accentColor,
                     onClick = onToggleNightMode,
+                    modifier = if (state.audioTracks.isEmpty() && !state.passthroughAllowed) {
+                        Modifier.focusRequester(initialFocusRequester)
+                    } else {
+                        Modifier
+                    },
                 )
             }
             item {
@@ -1566,17 +1593,14 @@ private fun AudioDrawer(
             }
             state.audioOutput?.takeIf { !passedThrough }?.let { output ->
                 item {
-                    Spacer(Modifier.height(4.dp))
-                    Text("MIX FOR ${output.label.uppercase()}", style = MaterialTheme.typography.labelMedium, color = accentColor)
-                }
-                items(AUDIO_OPTIONS) { option ->
                     DrawerTrackRow(
-                        title = "${option.title}: ${option.valueText(state.audioProfile)}",
-                        subtitle = "",
+                        title = "Sound Mix",
+                        subtitle = "Speaker layout and levels for ${output.kind.label}",
                         selected = false,
                         textColor = textColor,
                         accentColor = accentColor,
-                        onClick = { onCycleAudioOption(option) },
+                        onClick = { showMix = true },
+                        modifier = Modifier.focusRequester(mixRowFocusRequester),
                     )
                 }
             }
@@ -1593,6 +1617,53 @@ private fun AudioDrawer(
                         Text("Clear $scopeLabel")
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The Audio panel's second page. Back returns to the first. */
+@Composable
+private fun SoundMixPage(
+    state: PlayerUiState,
+    textColor: Color,
+    accentColor: Color,
+    firstFocusRequester: FocusRequester,
+    onCycleOption: (AudioOption<*>) -> Unit,
+    onBack: () -> Unit,
+) {
+    val options = listOf(SPEAKER_LAYOUT_OPTION) + SOUND_LEVEL_OPTIONS + SOUND_RANGE_OPTION
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Sound Mix", style = MaterialTheme.typography.titleLarge, color = textColor)
+            OutlinedButton(onClick = onBack, scale = ButtonDefaults.scale(focusedScale = 1.02f)) { Text("Back") }
+        }
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(6.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            item {
+                Text(
+                    text = "FOR ${state.audioOutput?.kind?.label.orEmpty().uppercase()}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accentColor,
+                )
+            }
+            itemsIndexed(options) { index, option ->
+                DrawerTrackRow(
+                    title = "${option.title}: ${option.valueText(state.audioProfile)}",
+                    subtitle = "",
+                    selected = false,
+                    textColor = textColor,
+                    accentColor = accentColor,
+                    onClick = { onCycleOption(option) },
+                    modifier = if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier,
+                )
             }
         }
     }

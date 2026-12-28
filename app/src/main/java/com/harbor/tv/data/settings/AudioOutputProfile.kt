@@ -15,7 +15,32 @@ enum class SpeakerLayout(val label: String, val channels: Int?) {
     SURROUND_7_1("7.1", 8),
 }
 
-/** How sound is mixed for one audio device. The levels are in dB, on top of the standard mix. */
+/** Where sound goes, by the kind of connection. Harbor keeps one mix for each. */
+enum class AudioOutputKind(val label: String, val help: String) {
+    AUTO("Automatic", "Follows the TV's own sound setting."),
+    TV_SPEAKERS("TV speakers", "Plays through the TV's own speakers."),
+    OPTICAL("Optical", "Optical carries two channels, so surround is folded down to stereo."),
+    ARC("eARC / ARC", "A soundbar or receiver on HDMI. Turn on Passthrough to send it the original Dolby or DTS sound."),
+    USB("USB audio", "Headphones, a wireless dongle or a sound card on a USB port."),
+
+    /** Bluetooth and wired headphones. Only found, not offered: the TV switches to them by itself. */
+    OTHER("Headphones", "");
+
+    companion object {
+        /** The choices in Settings, in this order. */
+        val CHOICES = listOf(AUTO, TV_SPEAKERS, OPTICAL, ARC, USB)
+
+        fun fromId(id: String?): AudioOutputKind = CHOICES.firstOrNull { it.name == id } ?: AUTO
+    }
+}
+
+/**
+ * Whether the eARC passthrough switch counts. With another output chosen Harbor always decodes, so that its mix and
+ * Night Mode apply. Automatic keeps the switch, because not every TV tells apps that a soundbar is connected.
+ */
+val AudioOutputKind.allowsPassthrough: Boolean get() = this == AudioOutputKind.AUTO || this == AudioOutputKind.ARC
+
+/** How sound is mixed for one audio output. The levels are in dB, on top of the standard mix. */
 @Serializable
 data class AudioOutputProfile(
     val layout: SpeakerLayout = SpeakerLayout.AUTO,
@@ -33,8 +58,8 @@ data class AudioOutputProfile(
     }
 }
 
-/** The options for [deviceKey], or the standard ones when none were chosen. */
-fun AppSettings.audioProfile(deviceKey: String?): AudioOutputProfile = audioProfiles[deviceKey] ?: AudioOutputProfile()
+/** The mix for [output], or the standard one when nothing was chosen. */
+fun AppSettings.audioProfile(output: AudioOutputKind): AudioOutputProfile = audioProfiles[output] ?: AudioOutputProfile()
 
 /** One row of the audio options, shared by Settings and the player's Audio panel. OK moves to the next value. */
 class AudioOption<T>(
@@ -53,13 +78,21 @@ class AudioOption<T>(
 
 private fun decibels(value: Int) = if (value > 0) "+$value dB" else "$value dB"
 
-val AUDIO_OPTIONS: List<AudioOption<*>> = listOf(
-    AudioOption(
-        "Speaker Layout",
-        "Mixes every track, mono to 7.1, to these speakers. Automatic folds surround down to stereo on headphones, " +
-            "USB, Bluetooth and optical, and otherwise sends what the track holds. Pick Stereo if optical is mirrored from the TV speakers.",
-        SpeakerLayout.entries, { it.label }, { it.layout }, { copy(layout = it) },
-    ),
+val SPEAKER_LAYOUT_OPTION = AudioOption(
+    "Speaker Layout",
+    "Mixes every track, mono to 7.1, to these speakers. Automatic folds surround down to stereo for optical, USB and " +
+        "headphones, and otherwise sends what the track holds.",
+    SpeakerLayout.entries, { it.label }, { it.layout }, { copy(layout = it) },
+)
+
+val SOUND_RANGE_OPTION = AudioOption(
+    "Dolby & DTS Range", "Full decodes them in Harbor and ignores the compression stored in Dolby tracks. " +
+        "Compressed leaves them to the TV's own decoder.",
+    listOf(true, false), { if (it) "Full" else "Compressed (TV)" }, { it.fullRange }, { copy(fullRange = it) },
+)
+
+/** The options on the Sound Levels page. */
+val SOUND_LEVEL_OPTIONS: List<AudioOption<*>> = listOf(
     AudioOption(
         "Dialogue Level", "The center channel, which carries nearly all speech. Works on tracks with a center channel.",
         listOf(0, 3, 6, -3), ::decibels, { it.dialogueDb }, { copy(dialogueDb = it) },
@@ -82,19 +115,23 @@ val AUDIO_OPTIONS: List<AudioOption<*>> = listOf(
         "Fill All Speakers", "Spreads mono and stereo over the center and surround speakers of a 5.1 or 7.1 layout.",
         listOf(false, true), { if (it) "On" else "Off" }, { it.fillSpeakers }, { copy(fillSpeakers = it) },
     ),
-    AudioOption(
-        "Dolby & DTS Range", "Full decodes them in Harbor and ignores the compression stored in Dolby tracks. " +
-            "Compressed leaves them to the TV's own decoder.",
-        listOf(true, false), { if (it) "Full" else "Compressed (TV)" }, { it.fullRange }, { copy(fullRange = it) },
-    ),
 )
+
+/** What the row that opens the Sound Levels page shows. */
+fun soundLevelsSummary(profile: AudioOutputProfile): String {
+    val changed = SOUND_LEVEL_OPTIONS.count { it.valueText(profile) != it.valueText(AudioOutputProfile()) }
+    return if (changed == 0) "Standard" else "$changed changed"
+}
 
 private val profilesJson = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 private val profilesSerializer = MapSerializer(String.serializer(), AudioOutputProfile.serializer())
 
-internal fun encodeAudioProfiles(profiles: Map<String, AudioOutputProfile>): String =
-    profilesJson.encodeToString(profilesSerializer, profiles)
+internal fun encodeAudioProfiles(profiles: Map<AudioOutputKind, AudioOutputProfile>): String =
+    profilesJson.encodeToString(profilesSerializer, profiles.mapKeys { it.key.name })
 
-internal fun decodeAudioProfiles(text: String?): Map<String, AudioOutputProfile> =
-    if (text.isNullOrBlank()) emptyMap()
-    else runCatching { profilesJson.decodeFromString(profilesSerializer, text) }.getOrDefault(emptyMap())
+/** Leaves out outputs this version doesn't know. */
+internal fun decodeAudioProfiles(text: String?): Map<AudioOutputKind, AudioOutputProfile> {
+    if (text.isNullOrBlank()) return emptyMap()
+    val stored = runCatching { profilesJson.decodeFromString(profilesSerializer, text) }.getOrDefault(emptyMap())
+    return AudioOutputKind.entries.mapNotNull { kind -> stored[kind.name]?.let { kind to it } }.toMap()
+}
