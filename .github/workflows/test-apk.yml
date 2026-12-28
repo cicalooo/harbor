@@ -1,0 +1,26 @@
+name: Audio test APK
+
+on:
+  push:
+    branches: [audio-output-mixing-test-apk]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew assembleAudioTest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: harbor-audio-test
+          path: app/build/outputs/apk/audioTest/*.apk
+          if-no-files-found: error

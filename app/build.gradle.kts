@@ -41,6 +41,12 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // The release build as a separate app, so it installs beside Harbor without harbor.keystore. Not for master
+        create("audioTest") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".audiotest"
+            versionNameSuffix = "-audiotest"
+        }
     }
 
     compileOptions {
