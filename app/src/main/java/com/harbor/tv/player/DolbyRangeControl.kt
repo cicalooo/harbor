@@ -29,13 +29,10 @@ object DolbyRangeControl {
     fun turnOff(decoder: Any) {
         lastResult = try {
             val context = decoder.javaClass.getDeclaredField("nativeContext").apply { isAccessible = true }.getLong(decoder)
-            turnOff(context)
+            context != 0L && avUtil.av_opt_set_double(Pointer(context), "drc_scale", 0.0, SEARCH_CHILDREN) >= 0
         } catch (err: Throwable) { // UnsatisfiedLinkError is an Error
             Log.w("HarborDolbyRange", "Could not turn off Dolby compression", err)
             false
         }
     }
-
-    internal fun turnOff(codecContext: Long): Boolean =
-        codecContext != 0L && avUtil.av_opt_set_double(Pointer(codecContext), "drc_scale", 0.0, SEARCH_CHILDREN) >= 0
 }

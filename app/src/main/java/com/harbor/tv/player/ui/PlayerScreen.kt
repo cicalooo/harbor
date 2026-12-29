@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,7 +75,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -127,7 +125,6 @@ import com.harbor.tv.player.VideoAspectCalculator
 import com.harbor.tv.player.at
 import com.harbor.tv.player.introEnd
 import com.harbor.tv.ui.PlaybackRequest
-import com.harbor.tv.ui.components.containFocusEdges
 import com.harbor.tv.ui.components.formatDuration
 import com.harbor.tv.ui.components.guardDialogSelectKeyUp
 import com.harbor.tv.ui.components.requestFocusWithRetry

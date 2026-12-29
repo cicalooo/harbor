@@ -17,7 +17,6 @@ import com.harbor.tv.data.db.MetadataEntity
 import com.harbor.tv.data.db.PlaybackStateDao
 import com.harbor.tv.data.db.PlaybackStateEntity
 import com.harbor.tv.data.db.PlaylistDao
-import com.harbor.tv.data.db.PlaylistEntryEntity
 import com.harbor.tv.data.db.SourceType
 import com.harbor.tv.data.fingerprint.MediaFingerprint
 import com.harbor.tv.metadata.FilenameParser
